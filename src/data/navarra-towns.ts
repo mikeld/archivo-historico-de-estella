@@ -74,6 +74,73 @@ export const NAVARRA_TOWNS: NavarraTown[] = [
     coords: [42.4842, -1.9711],
     description: "Villa encaramada en lo alto del espolón sobre el río Ega."
   },
+  {
+    id: "allo",
+    name: "Allo",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.5681, -2.0219],
+    description: "Villa histórica de Tierra Estella con rica tradición agrícola y patrimonio arquitectónico."
+  },
+  {
+    id: "andosilla",
+    name: "Andosilla",
+    merindad: "Estella",
+    comarca: "Ribera del Alto Ebro",
+    coords: [42.3789, -1.9425],
+    description: "Villa a orillas del Ega célebre por su puente histórico y huertas."
+  },
+  {
+    id: "amescoa",
+    name: "Valle de Améscoa",
+    altName: "Améscoa",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.7933, -2.1389],
+    description: "Valle prepirenaico de hayas y manantiales, puerta al nacedero del Urederra."
+  },
+  {
+    id: "mendavia",
+    name: "Mendavia",
+    merindad: "Estella",
+    comarca: "Ribera del Alto Ebro",
+    coords: [42.4439, -2.2025],
+    description: "Villa de las once Denominaciones de Origen y la histórica barca del Ebro."
+  },
+  {
+    id: "sesma",
+    name: "Sesma",
+    merindad: "Estella",
+    comarca: "Ribera Estellesa",
+    coords: [42.4764, -2.0833],
+    description: "Villa de casas señoriales blasonadas en la comarca de la Ribera Estellesa."
+  },
+  {
+    id: "ayegui",
+    name: "Ayegui / Irache",
+    altName: "Ayegui",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.6569, -2.0467],
+    description: "Al pie de Montejurra, enclave del milenario Monasterio de Santa María la Real de Irache."
+  },
+  {
+    id: "abarzuza",
+    name: "Abárzuza / Iranzu",
+    altName: "Abárzuza",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.7247, -2.0211],
+    description: "Valle de Yerri y sede del monasterio cisterciense de Santa María de Iranzu."
+  },
+  {
+    id: "urbasa",
+    name: "Sierra de Urbasa",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.8250, -2.1600],
+    description: "Meseta kárstica de pastizales, hayedos y ganadería tradicional."
+  },
 
   // ─── MERINDAD DE OLITE / ZONA MEDIA ───────────────────────────
   {
@@ -172,13 +239,22 @@ export const NAVARRA_TOWNS: NavarraTown[] = [
     description: "Capital histórica del Reino de Navarra, amurallada y universal por San Fermín."
   },
   {
-    id: "puente-la-reina",
+    id: "puente-la-reina-gares",
     name: "Puente la Reina-Gares",
     altName: "Puente la Reina",
     merindad: "Pamplona",
     comarca: "Valdizarbe",
     coords: [42.6739, -1.8153],
     description: "Cruce de caminos jacobeos célebre por su puente románico de 6 arcos sobre el Arga."
+  },
+  {
+    id: "olazagutia",
+    name: "Olazti / Olazagutía",
+    altName: "Olazagutía",
+    merindad: "Pamplona",
+    comarca: "Sakana",
+    coords: [42.8753, -2.1969],
+    description: "Villa industrial y nudo de comunicaciones en el corredor de la Sakana."
   },
   {
     id: "elizondo-baztan",

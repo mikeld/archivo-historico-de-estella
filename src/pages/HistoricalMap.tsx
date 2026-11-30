@@ -83,7 +83,7 @@ export const ESTELLA_LANDMARKS: Landmark[] = [
     name: "Iglesia de San Miguel",
     coords: [42.6725, -2.0315],
     terms: ["san miguel"],
-    description: "Templo encaramado en la ladera norte, célebre por su rica portada románica historiadas."
+    description: "Templo encaramado en la ladera norte, célebre por su rica portada románica historiada."
   },
   {
     id: "puente_carcel",
@@ -108,6 +108,11 @@ export const ESTELLA_LANDMARKS: Landmark[] = [
   }
 ];
 
+export type MapSelection =
+  | { type: "landmark"; data: Landmark; photos: Photo[] }
+  | { type: "town"; data: NavarraTown; photos: Photo[] }
+  | null;
+
 export function HistoricalMap() {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
@@ -115,7 +120,7 @@ export function HistoricalMap() {
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedLandmark, setSelectedLandmark] = useState<Landmark | null>(null);
+  const [selectedSelection, setSelectedSelection] = useState<MapSelection>(null);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
   const [decadeFilter, setDecadeFilter] = useState<string | null>(null);
 
@@ -132,11 +137,9 @@ export function HistoricalMap() {
     const map = new Map<string, Photo[]>();
     ESTELLA_LANDMARKS.forEach((lm) => {
       const list = photos.filter((p) => {
-        // 1. Asignación directa y estricta si tiene landmarkId validado
         if (p.landmarkId) {
           return p.landmarkId === lm.id;
         }
-        // 2. Fallback estricto solo si el campo location coincide exactamente
         const loc = (p.location || "").toLowerCase().trim();
         if (!loc || loc === "estella-lizarra" || loc === "estella") return false;
         return lm.terms.some((t) => loc === t || loc.startsWith(t + ",") || loc.includes(t));
@@ -146,10 +149,43 @@ export function HistoricalMap() {
     return map;
   }, [photos]);
 
-  // Selected landmark photos filtered by decade
+  // Map each town to its matching photos
+  const townPhotosMap = useMemo(() => {
+    const map = new Map<string, Photo[]>();
+    NAVARRA_TOWNS.forEach((town) => {
+      const tId = town.id.toLowerCase();
+      const tName = town.name.toLowerCase();
+      const tFirstName = tName.split("-")[0].split("/")[0].trim();
+      const tAlt = (town.altName || "").toLowerCase();
+
+      const list = photos.filter((p) => {
+        const pSlug = (p.townSlug || "").toLowerCase();
+        const pTown = (p.town || "").toLowerCase();
+
+        if (pSlug === tId) return true;
+        if (tId === "estella-lizarra" && (!p.townSlug || p.townSlug === "estella-lizarra" || pTown.includes("estella"))) return true;
+        if (pTown.includes(tFirstName)) return true;
+        if (tAlt && pTown.includes(tAlt)) return true;
+        return false;
+      });
+
+      map.set(town.id, list);
+    });
+    return map;
+  }, [photos]);
+
+  // Total located photos on the map
+  const totalLocatedPhotos = useMemo(() => {
+    const ids = new Set<string>();
+    landmarkPhotosMap.forEach((pList) => pList.forEach((p) => ids.add(p.id)));
+    townPhotosMap.forEach((pList) => pList.forEach((p) => ids.add(p.id)));
+    return ids.size;
+  }, [landmarkPhotosMap, townPhotosMap]);
+
+  // Active photos filtered by decade for the selected location
   const activePhotos = useMemo(() => {
-    if (!selectedLandmark) return [];
-    const list = landmarkPhotosMap.get(selectedLandmark.id) || [];
+    if (!selectedSelection) return [];
+    const list = selectedSelection.photos;
     if (!decadeFilter) return list;
     return list.filter((p) => {
       if (decadeFilter === "historic") {
@@ -157,17 +193,15 @@ export function HistoricalMap() {
       }
       return (p.tags && p.tags.includes(decadeFilter)) || (p.year && String(p.year).startsWith(decadeFilter.replace("anos_", "19")));
     });
-  }, [selectedLandmark, landmarkPhotosMap, decadeFilter]);
+  }, [selectedSelection, decadeFilter]);
 
   // Initialize Leaflet Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
     let isCancelled = false;
 
-    // Load Leaflet dynamically via CDN
     const initLeaflet = async () => {
       if (!(window as any).L) {
-        // Inyectar CSS
         if (!document.getElementById("leaflet-css")) {
           const link = document.createElement("link");
           link.id = "leaflet-css";
@@ -176,7 +210,6 @@ export function HistoricalMap() {
           document.head.appendChild(link);
         }
 
-        // Inyectar JS
         await new Promise<void>((resolve) => {
           if ((window as any).L) return resolve();
           const script = document.createElement("script");
@@ -192,16 +225,14 @@ export function HistoricalMap() {
       if (!L) return;
 
       if (!mapInstanceRef.current) {
-        // Coordenadas centro de Estella / Navarra
         const map = L.map(mapContainerRef.current, {
-          center: [42.6705, -2.0298],
-          zoom: 14,
+          center: [42.62, -2.10], // Centrado comarcal entre Estella y Tierra Estella
+          zoom: 11,
           minZoom: 8,
           maxZoom: 18,
           zoomControl: true,
         });
 
-        // Tiles OpenStreetMap estándar (100% libre, sin requerir API key)
         L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
           maxZoom: 19,
@@ -216,45 +247,63 @@ export function HistoricalMap() {
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
 
-      // Añadir marcadores por cada municipio de Navarra
+      // Añadir marcadores para cada municipio de Navarra
       NAVARRA_TOWNS.forEach((town) => {
-        if (town.id === "estella-lizarra") return; // Estella tiene sus propios marcadores detallados por monumento
+        const pList = townPhotosMap.get(town.id) || [];
+        const count = pList.length;
+
+        // Estella tiene sus propios marcadores detallados por monumento en zoom cercano,
+        // pero mostramos su punto comarcal
+        if (town.id === "estella-lizarra") return;
 
         const townIcon = L.divIcon({
           className: "custom-town-pin",
           html: `
             <div style="
-              background: #3A3A28;
+              background: ${count > 0 ? "#4A4A32" : "#3A3A28"};
               color: #fefae0;
-              border: 2px solid #e0c088;
+              border: 2px solid ${count > 0 ? "#f4a261" : "#e0c088"};
               border-radius: 9999px;
               padding: 4px 10px;
               display: flex;
               align-items: center;
-              gap: 4px;
-              font-weight: 600;
+              gap: 5px;
+              font-weight: 700;
               font-size: 11px;
               white-space: nowrap;
-              box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+              box-shadow: 0 4px 14px rgba(0,0,0,0.3);
               cursor: pointer;
-            ">
+              transition: transform 0.2s;
+            " class="hover:scale-105">
               <span>🏰</span>
               <span>${town.name.split("-")[0]}</span>
+              ${count > 0 ? `<span style="background:#e76f51;color:#fff;padding:1px 6px;border-radius:9999px;font-size:10px">${count}</span>` : ""}
             </div>
           `,
-          iconSize: [80, 26],
-          iconAnchor: [40, 13],
+          iconSize: [count > 0 ? 100 : 80, 28],
+          iconAnchor: [count > 0 ? 50 : 40, 14],
         });
 
         const townMarker = L.marker(town.coords, { icon: townIcon }).addTo(map);
+
         townMarker.on("click", () => {
+          setSelectedSelection({
+            type: "town",
+            data: town,
+            photos: pList
+          });
+          setDecadeFilter(null);
           map.setView(town.coords, 14, { animate: true });
         });
-        townMarker.bindTooltip(`<strong>${town.name}</strong><br/>Merindad de ${town.merindad}<br/><span style="color:#666;font-size:10px">${town.description || ""}</span>`, {
-          direction: "top",
-          offset: [0, -12],
-          className: "font-sans text-xs shadow-md rounded-lg py-1 px-2 border border-amber-200",
-        });
+
+        townMarker.bindTooltip(
+          `<strong>${town.name}</strong><br/>${count > 0 ? `📷 <b>${count} fotografías</b> históricas<br/>` : ""}<span style="color:#666;font-size:10px">${town.description || ""}</span>`,
+          {
+            direction: "top",
+            offset: [0, -14],
+            className: "font-sans text-xs shadow-md rounded-lg py-1 px-2 border border-amber-200",
+          }
+        );
         markersRef.current.push(townMarker);
       });
 
@@ -263,7 +312,6 @@ export function HistoricalMap() {
         const count = landmarkPhotosMap.get(lm.id)?.length || 0;
         if (count === 0) return;
 
-        // Marcador HTML personalizado con insignia de conteo de fotos
         const customIcon = L.divIcon({
           className: "custom-map-pin",
           html: `
@@ -293,7 +341,11 @@ export function HistoricalMap() {
         const marker = L.marker(lm.coords, { icon: customIcon }).addTo(map);
 
         marker.on("click", () => {
-          setSelectedLandmark(lm);
+          setSelectedSelection({
+            type: "landmark",
+            data: lm,
+            photos: landmarkPhotosMap.get(lm.id) || []
+          });
           setDecadeFilter(null);
           map.setView(lm.coords, 16, { animate: true });
         });
@@ -313,7 +365,7 @@ export function HistoricalMap() {
     return () => {
       isCancelled = true;
     };
-  }, [landmarkPhotosMap]);
+  }, [landmarkPhotosMap, townPhotosMap]);
 
   return (
     <div className="space-y-6">
@@ -329,13 +381,13 @@ export function HistoricalMap() {
               Mapa Histórico de Navarra
             </h1>
             <p className="text-sm text-gray-600 mt-1 max-w-2xl">
-              Explora las calles, plazas, puentes y monumentos de Estella-Lizarra y los municipios históricos de Navarra. Pulsa en cada punto del plano para descubrir las fotografías tomadas a lo largo de las décadas.
+              Explora las calles, plazas, puentes y monumentos de Estella-Lizarra y los municipios históricos de Navarra. Toca cualquier punto o pueblo en el plano para descubrir sus fotografías a lo largo de las décadas.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 bg-[#eae8e3]/60 px-4 py-2 rounded-2xl border border-[#d8d6ce] shrink-0 text-xs font-semibold text-[#5A5A40]">
+          <div className="flex items-center gap-2 bg-[#eae8e3]/60 px-4 py-2.5 rounded-2xl border border-[#d8d6ce] shrink-0 text-xs font-semibold text-[#5A5A40]">
             <ImageIcon className="w-4 h-4 text-amber-700" />
-            <span>338 fotos en monumentos verificados</span>
+            <span><b>{totalLocatedPhotos.toLocaleString()}</b> fotos ubicadas en el mapa</span>
           </div>
         </div>
 
@@ -344,41 +396,82 @@ export function HistoricalMap() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 shrink-0 mr-1 flex items-center gap-1">
             <Building2 className="w-3.5 h-3.5 text-amber-700" /> Municipios:
           </span>
-          {NAVARRA_TOWNS.map((town) => (
-            <button
-              key={town.id}
-              onClick={() => {
-                if (mapInstanceRef.current) {
-                  mapInstanceRef.current.setView(town.coords, town.id === "estella-lizarra" ? 15 : 14, { animate: true });
-                }
-              }}
-              className="px-3 py-1 rounded-full text-xs font-semibold shrink-0 transition-all border bg-amber-50/60 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer"
-            >
-              🏰 {town.name}
-            </button>
-          ))}
+          {NAVARRA_TOWNS.map((town) => {
+            const count = (townPhotosMap.get(town.id) || []).length;
+            const isSelected = selectedSelection?.type === "town" && selectedSelection.data.id === town.id;
+            return (
+              <button
+                key={town.id}
+                onClick={() => {
+                  if (town.id === "estella-lizarra") {
+                    setSelectedSelection({
+                      type: "town",
+                      data: town,
+                      photos: townPhotosMap.get(town.id) || []
+                    });
+                    setDecadeFilter(null);
+                    if (mapInstanceRef.current) {
+                      mapInstanceRef.current.setView(town.coords, 15, { animate: true });
+                    }
+                  } else {
+                    setSelectedSelection({
+                      type: "town",
+                      data: town,
+                      photos: townPhotosMap.get(town.id) || []
+                    });
+                    setDecadeFilter(null);
+                    if (mapInstanceRef.current) {
+                      mapInstanceRef.current.setView(town.coords, 14, { animate: true });
+                    }
+                  }
+                }}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 transition-all border flex items-center gap-1.5 cursor-pointer",
+                  isSelected
+                    ? "bg-[#5A5A40] text-white border-[#5A5A40] shadow-sm"
+                    : "bg-amber-50/70 hover:bg-amber-100 text-amber-950 border-amber-200/80"
+                )}
+              >
+                <span>🏰 {town.name}</span>
+                {count > 0 && (
+                  <span
+                    className={cn(
+                      "text-[10px] px-1.5 py-0.2 rounded-full font-bold",
+                      isSelected ? "bg-amber-300 text-amber-950" : "bg-amber-200/80 text-amber-900"
+                    )}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Quick jump carousel of landmarks */}
+        {/* Quick jump carousel of landmarks in Estella */}
         <div className="mt-2 pt-2 border-t border-gray-100 flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
           <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 shrink-0 mr-1">
             Monumentos Estella:
           </span>
           {ESTELLA_LANDMARKS.map((lm) => {
             const count = landmarkPhotosMap.get(lm.id)?.length || 0;
-            const isSelected = selectedLandmark?.id === lm.id;
+            const isSelected = selectedSelection?.type === "landmark" && selectedSelection.data.id === lm.id;
             return (
               <button
                 key={lm.id}
                 onClick={() => {
-                  setSelectedLandmark(lm);
+                  setSelectedSelection({
+                    type: "landmark",
+                    data: lm,
+                    photos: landmarkPhotosMap.get(lm.id) || []
+                  });
                   setDecadeFilter(null);
                   if (mapInstanceRef.current) {
                     mapInstanceRef.current.setView(lm.coords, 16, { animate: true });
                   }
                 }}
                 className={cn(
-                  "px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition-all border flex items-center gap-1.5",
+                  "px-3 py-1.5 rounded-full text-xs font-medium shrink-0 transition-all border flex items-center gap-1.5 cursor-pointer",
                   isSelected
                     ? "bg-[#5A5A40] text-white border-[#5A5A40] shadow-sm"
                     : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
@@ -406,31 +499,35 @@ export function HistoricalMap() {
           <div ref={mapContainerRef} className="w-full h-full z-0" />
 
           {/* Floating map hint */}
-          <div className="absolute top-4 right-4 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-full shadow-md border border-gray-200 text-[11px] text-gray-600 font-medium z-10 hidden sm:flex items-center gap-1.5 pointer-events-none">
+          <div className="absolute top-4 right-4 bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-md border border-gray-200 text-[11px] text-gray-700 font-medium z-10 hidden sm:flex items-center gap-1.5 pointer-events-none">
             <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-            <span>Haz clic en un punto para ver sus fotos</span>
+            <span>Haz clic en un municipio o monumento para ver sus fotos</span>
           </div>
         </div>
 
-        {/* Side Panel: Selected Landmark Gallery */}
+        {/* Side Panel: Selected Landmark / Town Gallery */}
         <div className="lg:col-span-5 bg-white rounded-3xl border border-[#e8e8e6] shadow-sm p-6 min-h-[540px] flex flex-col justify-between">
-          {selectedLandmark ? (
+          {selectedSelection ? (
             <div className="space-y-4 flex-1 flex flex-col">
               <div className="flex items-start justify-between border-b border-gray-100 pb-3">
                 <div>
                   <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
                     <MapPin className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Lugar seleccionado</span>
+                    <span>
+                      {selectedSelection.type === "town"
+                        ? `Municipio · Merindad de ${selectedSelection.data.merindad}`
+                        : "Monumento / Lugar emblemático"}
+                    </span>
                   </div>
                   <h3 className="text-xl font-serif font-bold text-gray-900 mt-0.5">
-                    {selectedLandmark.name}
+                    {selectedSelection.data.name}
                   </h3>
                   <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                    {selectedLandmark.description}
+                    {selectedSelection.data.description}
                   </p>
                 </div>
                 <button
-                  onClick={() => setSelectedLandmark(null)}
+                  onClick={() => setSelectedSelection(null)}
                   className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
                   title="Cerrar"
                 >
@@ -443,13 +540,13 @@ export function HistoricalMap() {
                 <button
                   onClick={() => setDecadeFilter(null)}
                   className={cn(
-                    "px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors",
+                    "px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer",
                     decadeFilter === null
                       ? "bg-[#5A5A40] text-white border-[#5A5A40]"
                       : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
                   )}
                 >
-                  Todas ({landmarkPhotosMap.get(selectedLandmark.id)?.length || 0})
+                  Todas ({selectedSelection.photos.length})
                 </button>
                 {[
                   { id: "historic", label: "Hasta 1950" },
@@ -462,7 +559,7 @@ export function HistoricalMap() {
                     key={d.id}
                     onClick={() => setDecadeFilter(decadeFilter === d.id ? null : d.id)}
                     className={cn(
-                      "px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors",
+                      "px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer",
                       decadeFilter === d.id
                         ? "bg-[#5A5A40] text-white border-[#5A5A40]"
                         : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
@@ -485,7 +582,7 @@ export function HistoricalMap() {
                       >
                         <img
                           src={photo.thumbnailUrl || photo.imageUrl}
-                          alt={photo.title || photo.description || selectedLandmark.name}
+                          alt={photo.title || photo.description || selectedSelection.data.name}
                           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                           loading="lazy"
                         />
@@ -505,7 +602,7 @@ export function HistoricalMap() {
                 ) : (
                   <div className="text-center py-12 text-gray-400">
                     <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                    <p className="text-xs">No hay fotos en esta época para este lugar.</p>
+                    <p className="text-xs">No hay fotos en esta época para esta selección.</p>
                   </div>
                 )}
               </div>
@@ -516,10 +613,10 @@ export function HistoricalMap() {
                 <MapPin className="w-7 h-7 text-[#5A5A40]" />
               </div>
               <h4 className="font-serif font-bold text-gray-700 text-lg">
-                Selecciona un punto en el mapa
+                Selecciona un punto o municipio en el mapa
               </h4>
               <p className="text-xs text-gray-500 max-w-xs leading-relaxed">
-                Toca cualquier chincheta numérica de Estella para desplegar aquí las fotos históricas catalogadas de esa plaza, puente o calle.
+                Toca cualquier chincheta de pueblo o monumento para desplegar aquí al instante sus fotografías históricas catalogadas.
               </p>
             </div>
           )}
