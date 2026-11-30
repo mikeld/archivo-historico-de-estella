@@ -124,6 +124,15 @@ function getTownInfo(place, title = "") {
   if (p.includes("dicastillo")) {
     return { town: "Dicastillo", slug: "dicastillo", merindad: "Estella" };
   }
+  if (p.includes("cirauqui") || p.includes("zirauki")) {
+    return { town: "Cirauqui-Zirauki", slug: "cirauqui", merindad: "Estella" };
+  }
+  if (p.includes("monjardin") || p.includes("monjardín")) {
+    return { town: "Villamayor de Monjardín", slug: "monjardin", merindad: "Estella" };
+  }
+  if (p.includes("salinas de oro") || p.includes("jaitz")) {
+    return { town: "Salinas de Oro-Jaitz", slug: "salinas-de-oro", merindad: "Estella" };
+  }
   if (p.includes("villatuerta")) {
     return { town: "Villatuerta", slug: "villatuerta", merindad: "Estella" };
   }
@@ -220,7 +229,15 @@ async function uploadToR2(buffer, key, contentType = "image/webp") {
     ContentType: contentType,
     CacheControl: "public, max-age=31536000, immutable",
   });
-  await s3.send(cmd);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      await s3.send(cmd);
+      return;
+    } catch (err) {
+      if (attempt === 3) throw err;
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+    }
+  }
 }
 
 async function main() {
@@ -348,6 +365,10 @@ async function main() {
       existingIds.add(docId);
       addedCount++;
       console.log(`✅ Subida a R2 y catalogada (${townInfo.town}${landmarkId ? ` - ${landmarkId}` : ""})`);
+
+      if (addedCount % 20 === 0) {
+        fs.writeFileSync(PHOTOS_JSON_FILE, JSON.stringify(photos, null, 2));
+      }
     } catch (err) {
       console.log(`❌ Error: ${err.message}`);
     }

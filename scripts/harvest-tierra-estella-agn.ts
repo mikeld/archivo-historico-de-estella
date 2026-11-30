@@ -77,7 +77,11 @@ const args = process.argv.slice(2);
 let townsToScrape = DEFAULT_TOWNS;
 const townArg = args.find((a) => a.startsWith("--town="));
 if (townArg) {
-  townsToScrape = [townArg.replace("--town=", "").trim()];
+  townsToScrape = townArg
+    .replace("--town=", "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
 }
 
 const limitArg = args.find((a) => a.startsWith("--limit="));

@@ -32,11 +32,13 @@ interface ChatMessage {
 
 const SUGGESTED_QUESTIONS = [
   { label: "🚂 El Trenico Vasco-Navarro", query: "¿Cómo era el trenico Vasco-Navarro y qué supuso la estación de Estella?" },
+  { label: "👑 César Borgia y Viana", query: "¿Cuál es la historia de César Borgia en Viana y las murallas de la ciudad?" },
+  { label: "⛪ Colegiata de Los Arcos", query: "¿Qué importancia histórica y artística tiene la colegiata de Santa María de Los Arcos?" },
+  { label: "🌊 Inundaciones y la Presa de Sartaguda", query: "¿Cómo afectaban las grandes riadas del Ebro y qué supuso la presa de Sartaguda?" },
+  { label: "⛰️ Montejurra y las Romerías", query: "¿Cuál es la historia y significado de Montejurra en la comarca de Tierra Estella?" },
+  { label: "🌳 Pastoreo en la Sierra de Urbasa", query: "¿Cómo era el pastoreo tradicional y la vida en las bordas de la Sierra de Urbasa?" },
   { label: "⛪ Basílica del Puy", query: "¿Cuál es la historia y tradición de la Virgen del Puy y su basílica?" },
-  { label: "🌊 Inundaciones del Ega", query: "¿Qué grandes inundaciones y riadas del río Ega se recuerdan en la historia de Estella?" },
   { label: "🎭 Gigantes y Fiestas", query: "¿Cuál es el origen de la comparsa de Gigantes y Cabezudos de Estella-Lizarra?" },
-  { label: "🏰 La Judería y Sefarad", query: "¿Qué importancia tuvo la antigua judería de Estella y qué vestigios se conservan?" },
-  { label: "🎵 El Padre Hilario Olazarán", query: "¿Quién fue el Padre Hilario Olazarán y su legado en Estella?" },
 ];
 
 export function CronistaChat({ user }: CronistaChatProps) {
@@ -45,7 +47,7 @@ export function CronistaChat({ user }: CronistaChatProps) {
       id: "welcome",
       role: "assistant",
       content:
-        "¡Saludos, vecino y visitante de Estella-Lizarra! Soy **El Cronista de Estella**, tu guía por la memoria histórica de nuestra noble ciudad del Ega.\n\nTengo acceso a nuestros fondos de más de **1.200 fotografías históricas** y a una hemeroteca de **decenas de miles de noticias y artículos**: la revista *Calle Mayor* (desde 1992), *Radio Estella COPE*, el *Diario de Noticias*, el *Ayuntamiento*, *Estella Digital* y la revista *Príncipe de Viana* (desde 1940). Siempre te digo de dónde sale cada dato.\n\n¿Qué rincón, personaje o suceso de Estella te gustaría rememorar hoy?",
+        "¡Saludos, vecino y visitante! Soy **El Cronista de Navarra y Tierra Estella**, tu guía por la memoria histórica de nuestra noble ciudad del Ega y los pueblos de nuestra comarca.\n\nTengo acceso a nuestros fondos de más de **2.600 fotografías históricas catalogadas** y a una hemeroteca de **decenas de miles de noticias y crónicas**: la revista *Calle Mayor* (desde 1992), *Radio Estella COPE*, el *Diario de Noticias*, el *Ayuntamiento*, *Estella Digital*, la revista *Príncipe de Viana* (desde 1940) y los fondos del *Archivo General de Navarra*.\n\n¿Qué rincón, personaje o suceso de Estella o de nuestra tierra te gustaría rememorar hoy?",
       timestamp: "Ahora",
     },
   ]);

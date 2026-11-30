@@ -141,6 +141,65 @@ export const NAVARRA_TOWNS: NavarraTown[] = [
     coords: [42.8250, -2.1600],
     description: "Meseta kárstica de pastizales, hayedos y ganadería tradicional."
   },
+  {
+    id: "sartaguda",
+    name: "Sartaguda",
+    merindad: "Estella",
+    comarca: "Ribera del Alto Ebro",
+    coords: [42.3817, -2.0592],
+    description: "Célebre por su fértil huerta del Ebro, la presa del canal y el Parque de la Memoria."
+  },
+  {
+    id: "cirauqui",
+    name: "Cirauqui-Zirauki",
+    altName: "Cirauqui",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.6567, -1.9000],
+    description: "Villa medieval amurallada sobre una colina con su puente y calzada romana del Camino de Santiago."
+  },
+  {
+    id: "monjardin",
+    name: "Villamayor de Monjardín",
+    altName: "Monjardín",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.6300, -2.1083],
+    description: "Pueblo jacobeo coronado por el legendario Castillo de San Esteban de Deyo."
+  },
+  {
+    id: "villatuerta",
+    name: "Villatuerta",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.6617, -1.9933],
+    description: "Villa a orillas del río Iranzu con su puente románico y templo de San Román."
+  },
+  {
+    id: "montejurra",
+    name: "Montejurra",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.6317, -2.0467],
+    description: "Montaña sagrada de Tierra Estella (1.042 m), escenario de hechos históricos y romerías."
+  },
+  {
+    id: "dicastillo",
+    name: "Dicastillo",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.5975, -2.0506],
+    description: "Villa entre colinas con el neogótico Palacio de la Vega y el santuario de Gazaga."
+  },
+  {
+    id: "salinas-de-oro",
+    name: "Salinas de Oro-Jaitz",
+    altName: "Salinas de Oro",
+    merindad: "Estella",
+    comarca: "Tierra Estella",
+    coords: [42.7750, -1.8900],
+    description: "Histórico enclave salinero de manantiales naturales explotados desde época romana."
+  },
 
   // ─── MERINDAD DE OLITE / ZONA MEDIA ───────────────────────────
   {

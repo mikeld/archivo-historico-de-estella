@@ -7,38 +7,62 @@ const CURATED_PAIRS: ComparisonPair[] = [
   {
     id: "fueros-evolucion",
     title: "La Plaza de los Fueros: Del Kiosco Histórico al Estella Moderno",
-    location: "Plaza de los Fueros",
+    location: "Plaza de los Fueros (Estella-Lizarra)",
     beforeYear: "Principios S. XX",
-    beforeImage: "/archive-photos/fb_10243020713750847_0.jpg",
+    beforeImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/estella-lizarra/photos/fb_10243020713750847_0.webp",
     beforeNote: "Kiosco central de música de madera y hierro forjado, rodeado por las galerías tradicionales.",
     afterYear: "Años 60 / 70",
-    afterImage: "/archive-photos/fb_3230739650464533_0.jpg",
+    afterImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/estella-lizarra/photos/fb_3230739650464533_0.webp",
     afterNote: "Llegada del tráfico rodado, árboles crecidos y bullicio comercial en las galerías porticadas.",
     historyText: "La Plaza de los Fueros ha sido y sigue siendo el corazón latente de Estella-Lizarra. Lugar de ferias, mercados semanales y centro indiscutible de las fiestas patronales de agosto."
   },
   {
     id: "trenico-estacion",
     title: "El Ferrocarril Vasco-Navarro: De las Obras a la Locomotora 'El Trenico'",
-    location: "Estación del Trenico (Ferrocarril)",
+    location: "Estación del Trenico (Estella-Lizarra)",
     beforeYear: "1924 (Obras)",
-    beforeImage: "/archive-photos/fb_2234263646778810_0.jpg",
+    beforeImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/estella-lizarra/photos/fb_2234263646778810_0.webp",
     beforeNote: "Construcción de los andenes y la marquesina de la estación terminal de Estella.",
     afterYear: "Años 50 / 60",
-    afterImage: "/archive-photos/fb_3236996239838874_0.jpg",
+    afterImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/estella-lizarra/photos/fb_3236996239838874_0.webp",
     afterNote: "Locomotora eléctrica y vagones en plena actividad conectando la ciudad con Vitoria y Bergara.",
     historyText: "El mítico 'Trenico' vertebró Tierra Estella durante casi cuatro décadas (1927-1967). Su cierre supuso un hito en la memoria colectiva, hoy reconvertido en la popular Vía Verde del ferrocarril."
   },
   {
     id: "san-pedro-escalinata",
     title: "San Pedro de la Rúa: Claustro Mayor y la Escalinata Monumental",
-    location: "San Pedro de la Rúa",
+    location: "San Pedro de la Rúa (Estella-Lizarra)",
     beforeYear: "Foto Antigua",
-    beforeImage: "/archive-photos/fb_10243964074547936_0.jpg",
+    beforeImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/estella-lizarra/photos/fb_10243964074547936_0.webp",
     beforeNote: "Perspectiva histórica del entorno amurallado y restos del castillo sobre el barrio de San Pedro.",
     afterYear: "Celebración Popular",
-    afterImage: "/archive-photos/fb_3277076722497492_0.jpg",
+    afterImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/estella-lizarra/photos/fb_3277076722497492_0.webp",
     afterNote: "Cientos de vecinos congregados en la imponente escalinata durante un acontecimiento cívico-religioso.",
     historyText: "La iglesia de San Pedro de la Rúa, coronando la colina frente al Palacio de los Reyes de Navarra, es el emblema monumental más célebre de Estella-Lizarra."
+  },
+  {
+    id: "viana-san-pedro",
+    title: "Viana: De la Antigua Parroquia a las Ruinas Históricas de San Pedro",
+    location: "Ruinas de San Pedro (Viana)",
+    beforeYear: "Principios S. XX",
+    beforeImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/viana/photos/navarra_ES_NA_AGN_002_VIANA_.webp",
+    beforeNote: "Portada gótica y restos de las naves de la antigua parroquia fortaleza de San Pedro en Viana.",
+    afterYear: "Años 60",
+    afterImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/viana/photos/navarra_ES_NA_AGN_003_VIANA_.webp",
+    afterNote: "Perspectiva de las ruinas consolidadas sobre el espolón defensivo asomado a la vega del Ebro.",
+    historyText: "La iglesia de San Pedro de Viana, del siglo XIII, fue baluarte defensivo en la frontera del Reino de Navarra. Sus imponentes arcos góticos abiertos al cielo son uno de los paisajes más sobrecogedores de Tierra Estella."
+  },
+  {
+    id: "sartaguda-presa",
+    title: "El Canal de Sartaguda: De la Presa Primitiva a la Red de Riegos del Ebro",
+    location: "Presa y Canal del Ebro (Lodosa / Sartaguda)",
+    beforeYear: "1954 (Obras)",
+    beforeImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/lodosa/photos/navarra_ES_NA_AGN_DFN_IMG2531.webp",
+    beforeNote: "Presa primitiva sobre el cauce del Ebro y embocadura original con vecinos observando las obras hidráulicas.",
+    afterYear: "Años 60",
+    afterImage: "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/lodosa/photos/navarra_ES_NA_AGN_DFN_IMG2553.webp",
+    afterNote: "Aliviadero lateral principal y red de canalización en pleno funcionamiento transformando los cultivos.",
+    historyText: "El canal de Sartaguda revolucionó la agricultura de la Ribera Estellesa, convirtiendo secanos en fértiles huertas reconocidas por sus pimientos, hortalizas y frutales."
   }
 ];
 
