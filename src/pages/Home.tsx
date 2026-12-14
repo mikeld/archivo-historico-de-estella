@@ -31,6 +31,11 @@ import { db } from "../lib/firebase";
 import { getArchivePhotos, getArchivePhotoById } from "../lib/dataService";
 import { ARCHIVO_IA_URL } from "../services/cronistaService";
 import { NAVARRA_TOWNS, NAVARRA_MERINDADES } from "../data/navarra-towns";
+import {
+  buildSearchIndex,
+  scorePhotoForQuery,
+  scorePhotoForAiTerms,
+} from "../lib/searchEngine";
 
 export function formatTag(tag: string): string {
   if (!tag) return "";
@@ -185,6 +190,8 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
     } catch (e) { console.error(e); }
   }, [user, favorites]);
 
+  const searchIndex = useMemo(() => buildSearchIndex(photos), [photos]);
+
   const handleAiSearch = async () => {
     if (!searchTerm.trim()) { setAiResultIds(null); return; }
     setIsAiSearching(true);
@@ -198,19 +205,18 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-      const terms = ((data.terms || []) as string[]).map(normalizeText);
+      const terms = (data.terms || []) as string[];
       const scored = photos
         .map((p) => {
-          const text = normalizeText(
-            [p.title, p.description, p.location, p.owner, p.year, ...(p.tags || [])].filter(Boolean).join(" ")
-          );
-          return { id: p.id, hits: terms.filter((t) => text.includes(t)).length };
+          const entry = searchIndex.get(p.id);
+          const score = entry ? scorePhotoForAiTerms(entry, terms) : 0;
+          return { id: p.id, score };
         })
-        .filter((x) => x.hits > 0)
-        .sort((a, b) => b.hits - a.hits);
-      // Solo las que coinciden en bastantes términos comparadas con la mejor (si no, salía medio catálogo)
-      const minHits = Math.max(1, Math.ceil((scored[0]?.hits ?? 0) / 3));
-      setAiResultIds(scored.filter((x) => x.hits >= minHits).map((x) => x.id));
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score);
+      // Solo las que coinciden con relevancia suficiente comparadas con la mejor
+      const minScore = Math.max(8, Math.ceil((scored[0]?.score ?? 0) * 0.25));
+      setAiResultIds(scored.filter((x) => x.score >= minScore).map((x) => x.id));
     } catch (err) {
       console.error("AI Search Error:", err);
       alert(err instanceof Error && err.message.includes("límite") ? err.message : "Error en la búsqueda inteligente. Inténtalo de nuevo.");
@@ -251,22 +257,16 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
       const byId = new Map(photos.map((p) => [p.id, p]));
       base = aiResultIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p);
     }
-    return base.filter((photo) => {
-      if (searchTerm && !isAiMode) {
-        const queryTerms = normalizeText(searchTerm).split(/\s+/).filter(Boolean);
-        const searchableText = normalizeText(
-          `${photo.title || ""} ${photo.description || ""} ${photo.town || ""} ${(photo.people || []).join(" ")} ${photo.owner || ""} ${photo.photographer || ""} ${photo.location || ""} ${photo.collection || ""} ${photo.archiveReference || ""} ${photo.year || ""} ${(photo.tags || []).join(" ")} ${(photo.relatedArticles || []).map((a) => a.titulo).join(" ")}`
-        );
-        const allTermsMatch = queryTerms.every((term) => {
-          if (term === "50s" || term === "50") return searchableText.includes("1950") || searchableText.includes("anos 50");
-          if (term === "60s" || term === "60") return searchableText.includes("1960") || searchableText.includes("anos 60");
-          if (term === "70s" || term === "70") return searchableText.includes("1970") || searchableText.includes("anos 70");
-          if (term === "40s" || term === "40") return searchableText.includes("1940") || searchableText.includes("anos 40");
-          if (term === "30s" || term === "30") return searchableText.includes("1930") || searchableText.includes("anos 30");
-          if (term === "20s" || term === "20") return searchableText.includes("1920") || searchableText.includes("anos 20");
-          return searchableText.includes(term);
-        });
-        if (!allTermsMatch) return false;
+
+    const activeTextSearch = Boolean(searchTerm.trim() && !isAiMode);
+    const scores = activeTextSearch ? new Map<string, number>() : null;
+
+    const results = base.filter((photo) => {
+      if (activeTextSearch) {
+        const entry = searchIndex.get(photo.id);
+        const score = entry ? scorePhotoForQuery(entry, searchTerm) : 0;
+        if (score <= 0) return false;
+        scores!.set(photo.id, score);
       }
       if (selectedTown) {
         if (selectedTown === "tierra-estella") {
@@ -310,7 +310,13 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
       }
       return true;
     });
-  }, [photos, searchTerm, selectedTown, filterWithPeople, filterWithPhotographer, filterWithLandmark, decadeFilter, activeTag, isAiMode, aiResultIds]);
+
+    if (scores) {
+      results.sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0));
+    }
+
+    return results;
+  }, [photos, searchIndex, searchTerm, selectedTown, filterWithPeople, filterWithPhotographer, filterWithLandmark, decadeFilter, activeTag, isAiMode, aiResultIds]);
 
   // Handlers inteligentes para filtros de calidad
   const toggleFilterWithPeople = () => {
