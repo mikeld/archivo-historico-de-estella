@@ -19,6 +19,30 @@ const DECADE_SHORTCUTS: Record<string, string[]> = {
   "00s": ["1900", "1901", "1902", "1903", "1904", "1905", "1906", "1907", "1908", "1909", "anos 00"],
 };
 
+/**
+ * Local thematic synonym expansion for Estella-Lizarra and Navarra historical archive.
+ * Exact user terms always outrank synonym matches, while ensuring thematic queries
+ * like "navidad" or "fiestas" surface all relevant historical photos.
+ */
+const TOPIC_SYNONYMS: Record<string, string[]> = {
+  navidad: ["naviden", "reyes", "cabalgata", "belen", "olentzero", "villancico", "nochebuena", "nochevieja"],
+  navidades: ["navidad", "naviden", "reyes", "cabalgata", "belen", "olentzero", "villancico", "nochebuena", "nochevieja"],
+  fiestas: ["fiesta", "san andres", "puy", "encierro", "gigantes", "cabezudos", "bajadica", "ferias", "feria", "txaranga", "charanga", "verbena", "cohete", "chupinazo"],
+  tren: ["trenico", "ferrocarril", "estacion", "locomotora", "vias", "ferroviario", "vasco navarro"],
+  trenico: ["tren", "ferrocarril", "estacion", "locomotora", "vasco navarro"],
+  rio: ["ega", "puente", "presa", "molino", "riada", "inundacion", "lavadero"],
+  nieve: ["nevada", "nevado", "invierno", "hielo"],
+  iglesia: ["parroquia", "basilica", "convento", "monasterio", "ermita", "san pedro", "san miguel", "san juan", "santo sepulcro", "puy"],
+  colegio: ["escuela", "escuelas", "instituto", "alumnos", "estudiantes", "clase", "maestro", "maestra", "escolapios", "santa ana"],
+  escuela: ["colegio", "escuelas", "alumnos", "clase", "maestro", "maestra"],
+  futbol: ["izarra", "merkatondoa", "equipo", "partido", "balon", "estadio"],
+  deporte: ["futbol", "izarra", "pelota", "fronton", "ciclismo", "carrera", "atletismo", "natacion", "piscina"],
+  comercio: ["tienda", "tiendas", "escaparate", "mercado", "feria", "bar", "cafeteria", "hotel", "fonda", "farmacia", "panaderia", "carniceria"],
+  boda: ["novios", "casamiento", "matrimonio"],
+  procesion: ["semana santa", "virgen", "puy", "romeria", "cofradia"],
+  toros: ["plaza de toros", "encierro", "vaquillas", "novillada", "corrida", "torero"],
+};
+
 export function normalizeSearchText(text: string): string {
   return text
     .toLowerCase()
@@ -120,8 +144,26 @@ export function extractQueryTerms(rawQuery: string): { normalizedQuery: string; 
   };
 }
 
+function scoreSingleTerm(entry: IndexedPhoto, term: string): number {
+  const parts = tokenize(term);
+  if (parts.length > 1) {
+    if (entry.titleNorm.includes(term)) return 35;
+    if (entry.allText.includes(term)) return 15;
+    return 0;
+  }
+  return (
+    scoreField(term, entry.titleTokens, 40, 25) +
+    scoreField(term, entry.tagsTokens, 30, 18) +
+    scoreField(term, entry.peopleTokens, 25, 15) +
+    scoreField(term, entry.locationTokens, 20, 12) +
+    scoreField(term, entry.metaTokens, 12, 7) +
+    scoreField(term, entry.descTokens, 10, 6)
+  );
+}
+
 /**
- * Scores a photo against a user search query (AND semantics across terms).
+ * Scores a photo against a user search query (AND semantics across terms,
+ * with local thematic synonym expansion so e.g. "navidad" also surfaces Reyes/Belén/Cabalgata).
  * Returns 0 if the photo does not match all query terms; otherwise returns a positive relevance score.
  * Note: deliberately excludes `relatedArticles` to avoid tangential false positives.
  */
@@ -142,13 +184,20 @@ export function scorePhotoForQuery(entry: IndexedPhoto, rawQuery: string): numbe
       continue;
     }
 
-    const termScore =
-      scoreField(term, entry.titleTokens, 40, 25) +
-      scoreField(term, entry.tagsTokens, 30, 18) +
-      scoreField(term, entry.peopleTokens, 25, 15) +
-      scoreField(term, entry.locationTokens, 20, 12) +
-      scoreField(term, entry.metaTokens, 12, 7) +
-      scoreField(term, entry.descTokens, 10, 6);
+    let termScore = scoreSingleTerm(entry, term);
+
+    // If no direct match, check local thematic synonyms (weighted at 65% so direct matches rank first)
+    if (termScore === 0) {
+      const synonyms = TOPIC_SYNONYMS[term];
+      if (synonyms) {
+        let bestSynScore = 0;
+        for (const syn of synonyms) {
+          const s = scoreSingleTerm(entry, syn);
+          if (s > bestSynScore) bestSynScore = s;
+        }
+        termScore = Math.round(bestSynScore * 0.65);
+      }
+    }
 
     if (termScore === 0) return 0;
     totalScore += termScore;
