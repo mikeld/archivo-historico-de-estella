@@ -492,6 +492,7 @@ async function main() {
     console.log(`  📷 ${validImages.length} imagen(es) válida(s) a analizar`);
 
     const acceptedImages: ImageCatalog[] = [];
+    let postHadError = false;
 
     // Analizar cada imagen del post
     for (const imagePath of validImages) {
@@ -499,9 +500,11 @@ async function main() {
       process.stdout.write(`    → ${filename}... `);
 
       let retries = 0;
+      let resolved = false;
       while (retries < 3) {
         try {
           const result = await analyzeImage(imagePath, post.postText, post.facebookComments || [], facebookAuthor, ai);
+          resolved = true;
 
           // Filtros de rechazo
           if (!result.isHistorical) {
@@ -544,16 +547,27 @@ async function main() {
           } else {
             console.log(`ERROR: ${e.message?.slice(0, 80)}`);
             errorCount++;
+            postHadError = true;
+            resolved = true;
             break;
           }
         }
+      }
+      if (!resolved) {
+        console.log(`ERROR: Se agotaron los reintentos por rate limit/cuota`);
+        errorCount++;
+        postHadError = true;
       }
 
       await delay(GEMINI_DELAY_MS);
     }
 
-    // Si ninguna imagen fue aceptada → descartar el post
+    // Si ninguna imagen fue aceptada → no descartar si hubo error temporal de red/API
     if (acceptedImages.length === 0) {
+      if (postHadError) {
+        console.log(`  ⚠️  Error temporal de red/API — NO se descarta; se reintentará en la próxima ejecución.`);
+        continue;
+      }
       skipped.push({ id: post.id, reason: "Ninguna imagen histórica válida", postText: post.postText, facebookAuthor });
       saveJson(SKIPPED_FILE, skipped);
       skippedCount++;
