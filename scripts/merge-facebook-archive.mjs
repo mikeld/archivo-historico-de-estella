@@ -36,6 +36,23 @@ const IMPORT_DIR = townArg === "estella-lizarra"
 const IMAGES_DIR = path.join(IMPORT_DIR, "images");
 const CATALOGED_FILE = path.join(IMPORT_DIR, "cataloged-posts.json");
 const PHOTOS_JSON_FILE = path.join(ROOT, "public/data/photos.json");
+const R2_CACHE_FILE = path.join(ROOT, "facebook-import/r2-uploaded.json");
+
+const collectionName =
+  currentTown.collectionName ||
+  (townArg === "estella-lizarra"
+    ? "Facebook - Fotos Antiguas de Estella"
+    : currentTown.facebookGroupName || "Archivo Histórico de Navarra");
+
+function normalizeSlug(s) {
+  return String(s || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
 
 // Cargar .env
 const envFile = path.join(ROOT, ".env");
@@ -105,7 +122,14 @@ async function main() {
   const existingIds = new Set(photos.map((p) => p.id));
   console.log(`Fotos ya existentes en photos.json: ${photos.length}\n`);
 
-  const tmpDir = path.join(ROOT, "tmp_webp");
+  let uploadedCache = {};
+  if (fs.existsSync(R2_CACHE_FILE)) {
+    try {
+      uploadedCache = JSON.parse(fs.readFileSync(R2_CACHE_FILE, "utf8"));
+    } catch {}
+  }
+
+  const tmpDir = path.join(ROOT, "facebook-import/temp-webp");
   if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
 
   let addedPhotos = 0;
@@ -124,15 +148,21 @@ async function main() {
       }
 
       // Buscar imagen local
-      const localFilename = img.localImage || `${post.id}.jpg`;
-      const localPath = path.join(IMAGES_DIR, localFilename);
+      const localFilename = img.localImage || post.localImages?.[imgIdx] || `${post.id}.jpg`;
+      let localPath = path.join(IMAGES_DIR, localFilename);
+      if (!fs.existsSync(localPath)) {
+        const fallbackPath = path.join(IMAGES_DIR, `${post.id}.jpg`);
+        if (fs.existsSync(fallbackPath)) {
+          localPath = fallbackPath;
+        }
+      }
 
       if (!fs.existsSync(localPath)) {
         console.warn(`⚠️ No se encontró imagen local para ${photoId} (${localFilename})`);
         continue;
       }
 
-      const townSlug = img.town || currentTown.slug || "pamplona-iruna";
+      const townSlug = normalizeSlug(img.town || currentTown.slug || townArg) || normalizeSlug(townArg);
       const townName = img.townName || currentTown.name || "Pamplona-Iruña";
       const merindad = img.merindad || currentTown.merindad || "Pamplona";
 
@@ -170,7 +200,7 @@ async function main() {
           owner: post.facebookAuthor || "desconocido",
           photographer: img.photographer || post.photographer || "",
           location: img.location || townName,
-          collection: "La Pamplona desaparecida · La Navarra olvidada",
+          collection: collectionName,
           tags: Array.isArray(img.tags) && img.tags.length > 0 ? img.tags : ["memoria_historica", "navarra"],
           keywords: Array.isArray(img.keywords) ? img.keywords : [],
           people: Array.isArray(img.people) ? img.people : (img.people ? [img.people] : []),
@@ -191,6 +221,7 @@ async function main() {
 
         photos.push(newPhoto);
         existingIds.add(photoId);
+        uploadedCache[photoId] = true;
         addedPhotos++;
         console.log(`✅ OK (${img.title.slice(0, 40)})`);
       } catch (err) {
@@ -199,14 +230,21 @@ async function main() {
     }
   }
 
-  // Guardar archivo actualizado
-  fs.writeFileSync(PHOTOS_JSON_FILE, JSON.stringify(photos, null, 2));
-  console.log(`\n💾 Guardado en public/data/photos.json (Total fotos: ${photos.length})`);
+  // Guardar archivo actualizado solo si se agregaron fotos nuevas
+  if (addedPhotos > 0) {
+    fs.writeFileSync(PHOTOS_JSON_FILE, JSON.stringify(photos, null, 2));
+    console.log(`\n💾 Guardado en public/data/photos.json (Total fotos: ${photos.length})`);
 
-  const distFile = path.join(ROOT, "dist/data/photos.json");
-  if (fs.existsSync(path.dirname(distFile))) {
-    fs.writeFileSync(distFile, JSON.stringify(photos, null, 2));
-    console.log(`💾 Actualizado también en dist/data/photos.json`);
+    const distFile = path.join(ROOT, "dist/data/photos.json");
+    if (fs.existsSync(path.dirname(distFile))) {
+      fs.writeFileSync(distFile, JSON.stringify(photos, null, 2));
+      console.log(`💾 Actualizado también en dist/data/photos.json`);
+    }
+
+    fs.writeFileSync(R2_CACHE_FILE, JSON.stringify(uploadedCache, null, 2));
+    console.log(`💾 Actualizado caché R2 en facebook-import/r2-uploaded.json`);
+  } else {
+    console.log(`\nℹ️ Sin fotos nuevas para agregar en public/data/photos.json.`);
   }
 
   console.log(`\n════════════════════════════════════════════════════════════`);

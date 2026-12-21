@@ -12,6 +12,7 @@
  */
 
 import { chromium } from "playwright";
+import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -33,15 +34,17 @@ const OUTPUT_DIR       = townArg === "estella-lizarra"
 const IMAGES_DIR       = path.join(OUTPUT_DIR, "images");
 const RAW_FILE         = path.join(OUTPUT_DIR, "raw-posts.json");
 const STATE_FILE       = path.join(OUTPUT_DIR, "scraper-state.json");
+const OMITTED_FILE     = path.join(OUTPUT_DIR, "omitted-urls.json");
 const PROFILE_DIR      = path.join(__dirname, "../facebook-import/.browser-profile");
 
+const MODE: "all" | "new" = process.argv.includes("--mode=new") ? "new" : "all";
 const limitArg          = process.argv.find(a => a.startsWith("--limit="))?.split("=")[1];
-const MAX_PHOTOS        = limitArg ? parseInt(limitArg, 10) : 6000;
+const LIMIT_NEW         = limitArg ? parseInt(limitArg, 10) : undefined;
+const MAX_PHOTOS        = MODE === "new" ? Infinity : (LIMIT_NEW ?? 20000);
 const SCROLL_PAUSE_MS   = 2000;
 const MAX_EMPTY_SCROLLS = 60;
 const SAVE_EVERY        = 50;   // guardar cada 50 (no cada 20)
 
-const MODE: "all" | "new" = process.argv.includes("--mode=new") ? "new" : "all";
 const SKIP_GRID = process.argv.includes("--skip-grid");
 const IS_AUTO = process.argv.includes("--auto") || !process.stdin.isTTY;
 // ──────────────────────────────────────────────────────────────────────────────
@@ -64,6 +67,37 @@ function saveJson(file: string, data: unknown) { fs.writeFileSync(file, JSON.str
 function bigImageUrl(src: string): string {
   // Mantener query params (pueden ser necesarios para auth en el fetch del browser)
   return src.replace(/\/[sp]\d+x\d+\//, "/").replace(/_[stqb]\.(jpg|png|webp)/, "_n.$1");
+}
+
+/** Comprueba si el perfil tiene sesión activa real de Facebook (cookie c_user, sin login wall). */
+async function assertFacebookSession(context: any, page: any): Promise<boolean> {
+  try {
+    const cookies = await context.cookies();
+    const hasUserCookie = cookies.some((c: any) => c.name === "c_user");
+    const url = page.url() || "";
+    const isLoginUrl = /\/(login|checkpoint|recover)/i.test(url);
+    const hasLoginForm = await page
+      .evaluate(() => Boolean(document.querySelector('input[name="email"], input[name="pass"]')))
+      .catch(() => false);
+    return hasUserCookie && !isLoginUrl && !hasLoginForm;
+  } catch {
+    return false;
+  }
+}
+
+async function handleExpiredSession(context: any): Promise<never> {
+  console.error("\n❌ SESIÓN DE FACEBOOK CADUCADA O BLOQUEADA (no hay cookie c_user o redirigido a login).");
+  console.error("👉 Ejecuta: npm run facebook:login\n");
+  if (IS_AUTO) {
+    try {
+      execSync(
+        `osascript -e 'display notification "Ejecuta npm run facebook:login para reactivar la sincronización diaria" with title "Archivo Histórico: sesión de Facebook caducada"'`,
+        { stdio: "ignore" }
+      );
+    } catch {}
+  }
+  await context.close().catch(() => {});
+  process.exit(2);
 }
 
 /** Abre un popup de foto y extrae toda la información enriquecida (post completo + hilo de comentarios profundo) */
@@ -229,20 +263,25 @@ async function main() {
   }
   await page.waitForTimeout(1500);
 
+  if (!(await assertFacebookSession(context, page))) {
+    await handleExpiredSession(context);
+  }
+
   console.log("▶ Recolectando URLs de fotos de la cuadrícula...\n");
 
   // ── FASE 1: Recopilar todas las URLs de fotos haciendo scroll en la cuadrícula ──
   // Cargar URLs ya recopiladas en sesiones anteriores (por si se interrumpió)
   const URLS_FILE = path.join(OUTPUT_DIR, "photo-urls.json");
   const photoUrls = new Set<string>(loadJson<string[]>(URLS_FILE, []));
+  const omittedIds = new Set<string>(loadJson<string[]>(OMITTED_FILE, []));
   if (photoUrls.size > 0) console.log(`  Reanudando: ${photoUrls.size} URLs ya recopiladas\n`);
 
   const initialUrlsCount = photoUrls.size;
-  let hasReachedFrontier = initialUrlsCount === 0;
+  let hasReachedFrontier = MODE === "new" ? true : initialUrlsCount === 0;
   let emptyScrolls = 0;
   let scrollCount  = 0;
-  const MAX_SCROLLS_MODE = MODE === "new" ? 6 : 999999;
-  const STOP_EMPTY_LIMIT = 100;
+  const MAX_SCROLLS_MODE = MODE === "new" ? 30 : 999999;
+  const STOP_EMPTY_LIMIT = MODE === "new" ? 4 : 100;
 
   if (!SKIP_GRID) {
     while (photoUrls.size < MAX_PHOTOS && emptyScrolls < STOP_EMPTY_LIMIT && scrollCount < MAX_SCROLLS_MODE) {
@@ -294,8 +333,8 @@ async function main() {
 
   // ── FASE 2: Visitar cada foto y extraer detalles ──────────────────────────────
   const pendingPhotoIds = [...photoUrls]
-    .filter(id => !savedIds.has(id))
-    .slice(0, limitArg ? parseInt(limitArg, 10) : undefined);
+    .filter(id => !savedIds.has(id) && !omittedIds.has(id))
+    .slice(0, LIMIT_NEW);
   console.log(`▶ Fotos nuevas pendientes de procesar: ${pendingPhotoIds.length}\n`);
 
   if (pendingPhotoIds.length === 0) {
@@ -307,19 +346,26 @@ async function main() {
   let processed = 0;
 
   for (const photoId of pendingPhotoIds) {
-    if (savedPosts.length + newPosts.length >= MAX_PHOTOS) break;
+    if (MODE === "all" && savedPosts.length + newPosts.length >= MAX_PHOTOS) break;
+    if (LIMIT_NEW !== undefined && newPosts.length >= LIMIT_NEW) break;
 
     const photoUrl = `https://www.facebook.com/photo/?fbid=${photoId}`;
     process.stdout.write(`[${processed + 1}/${pendingPhotoIds.length}] Abriendo foto ${photoId}... `);
 
     try {
       await page.goto(photoUrl, { waitUntil: "domcontentloaded", timeout: 15000 });
-      await page.waitForTimeout(400);
+      await page.locator('img[src*="fbcdn"]').first().waitFor({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(600);
+
+      if (!(await assertFacebookSession(context, page))) {
+        await handleExpiredSession(context);
+      }
 
       const detail = await scrapePhotoDetail(page, photoUrl);
 
       if (!detail.imageUrl) {
         process.stdout.write("(sin imagen / 3D omitida)\n");
+        omittedIds.add(photoId);
         processed++;
         continue;
       }
@@ -384,6 +430,7 @@ async function main() {
   // Guardar todo
   const allPosts = [...savedPosts, ...newPosts];
   saveJson(RAW_FILE, allPosts);
+  saveJson(OMITTED_FILE, [...omittedIds]);
   saveJson(STATE_FILE, { totalScraped: allPosts.length, lastRunAt: new Date().toISOString() });
 
   console.log(`\n══════════════════════════════════════`);
