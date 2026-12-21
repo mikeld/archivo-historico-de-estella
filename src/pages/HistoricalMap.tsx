@@ -1,17 +1,48 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { getArchivePhotos } from "../lib/dataService";
 import { Photo } from "../types";
 import { PhotoDetailModal } from "../components/PhotoDetailModal";
-import { MapPin, Image as ImageIcon, Sparkles, Filter, X, ChevronRight, Layers, ExternalLink, Building2 } from "lucide-react";
+import { MapPin, Image as ImageIcon, Sparkles, X, Building2 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { NAVARRA_TOWNS, NavarraTown } from "../data/navarra-towns";
 
 export interface Landmark {
   id: string;
+  matchIds?: string[];
   name: string;
   coords: [number, number];
   terms: string[];
   description: string;
+}
+
+let leafletPromise: Promise<any> | null = null;
+function loadLeaflet(): Promise<any> {
+  if ((window as any).L) return Promise.resolve((window as any).L);
+  if (leafletPromise) return leafletPromise;
+  leafletPromise = new Promise((resolve, reject) => {
+    if (!document.getElementById("leaflet-css")) {
+      const link = document.createElement("link");
+      link.id = "leaflet-css";
+      link.rel = "stylesheet";
+      link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      document.head.appendChild(link);
+    }
+    const existing = document.getElementById("leaflet-js") as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener("load", () => resolve((window as any).L));
+      existing.addEventListener("error", () => { leafletPromise = null; reject(new Error("Leaflet failed")); });
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = "leaflet-js";
+    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    script.async = true;
+    script.onload = () => resolve((window as any).L);
+    script.onerror = () => { leafletPromise = null; reject(new Error("Leaflet failed")); };
+    document.head.appendChild(script);
+  });
+  return leafletPromise;
 }
 
 export const ESTELLA_LANDMARKS: Landmark[] = [
@@ -31,6 +62,7 @@ export const ESTELLA_LANDMARKS: Landmark[] = [
   },
   {
     id: "llanos_ega",
+    matchIds: ["llanos_ega", "llanos", "rio_ega"],
     name: "Río Ega y Los Llanos",
     coords: [42.6685, -2.0320],
     terms: ["los llanos", "rio ega", "río ega", "san benito", "presa"],
@@ -45,6 +77,7 @@ export const ESTELLA_LANDMARKS: Landmark[] = [
   },
   {
     id: "el_puy",
+    matchIds: ["el_puy", "puy"],
     name: "Basílica del Puy",
     coords: [42.6755, -2.0275],
     terms: ["el puy", "virgen del puy"],
@@ -100,6 +133,13 @@ export const ESTELLA_LANDMARKS: Landmark[] = [
     description: "Templo gótico inacabado en la salida del Camino de Santiago hacia Logroño."
   },
   {
+    id: "inmaculada",
+    name: "Paseo de la Inmaculada",
+    coords: [42.6716, -2.0332],
+    terms: ["inmaculada", "paseo de la inmaculada"],
+    description: "Eje arbolado y residencial emblemático en la expansión urbana de Estella-Lizarra."
+  },
+  {
     id: "irache",
     name: "Monasterio de Irache",
     coords: [42.6570, -2.0460],
@@ -114,9 +154,11 @@ export type MapSelection =
   | null;
 
 export function HistoricalMap() {
+  const [searchParams] = useSearchParams();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
   const markersRef = useRef<any[]>([]);
+  const [mapReady, setMapReady] = useState(false);
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -136,9 +178,10 @@ export function HistoricalMap() {
   const landmarkPhotosMap = useMemo(() => {
     const map = new Map<string, Photo[]>();
     ESTELLA_LANDMARKS.forEach((lm) => {
+      const validIds = lm.matchIds || [lm.id];
       const list = photos.filter((p) => {
         if (p.landmarkId) {
-          return p.landmarkId === lm.id;
+          return validIds.includes(p.landmarkId);
         }
         const loc = (p.location || "").toLowerCase().trim();
         if (!loc || loc === "estella-lizarra" || loc === "estella") return false;
@@ -195,38 +238,18 @@ export function HistoricalMap() {
     });
   }, [selectedSelection, decadeFilter]);
 
-  // Initialize Leaflet Map
+  // 1. Initialize Leaflet Map ONCE on mount + keep size synced with ResizeObserver
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    const el = mapContainerRef.current;
+    if (!el) return;
     let isCancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
 
-    const initLeaflet = async () => {
-      if (!(window as any).L) {
-        if (!document.getElementById("leaflet-css")) {
-          const link = document.createElement("link");
-          link.id = "leaflet-css";
-          link.rel = "stylesheet";
-          link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-          document.head.appendChild(link);
-        }
-
-        await new Promise<void>((resolve) => {
-          if ((window as any).L) return resolve();
-          const script = document.createElement("script");
-          script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-          script.onload = () => resolve();
-          document.head.appendChild(script);
-        });
-      }
-
-      if (isCancelled || !mapContainerRef.current) return;
-
-      const L = (window as any).L;
-      if (!L) return;
-
-      if (!mapInstanceRef.current) {
+    loadLeaflet()
+      .then((L) => {
+        if (isCancelled || !mapContainerRef.current || mapInstanceRef.current) return;
         const map = L.map(mapContainerRef.current, {
-          center: [42.62, -2.10], // Centrado comarcal entre Estella y Tierra Estella
+          center: [42.62, -2.05],
           zoom: 11,
           minZoom: 8,
           maxZoom: 18,
@@ -239,133 +262,148 @@ export function HistoricalMap() {
         }).addTo(map);
 
         mapInstanceRef.current = map;
-      }
+        setMapReady(true);
 
-      const map = mapInstanceRef.current;
+        // Force Leaflet to recompute container tiles after layout paint
+        requestAnimationFrame(() => map.invalidateSize());
+        setTimeout(() => map.invalidateSize(), 250);
 
-      // Limpiar marcadores anteriores
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
-
-      // Añadir marcadores para cada municipio de Navarra
-      NAVARRA_TOWNS.forEach((town) => {
-        const pList = townPhotosMap.get(town.id) || [];
-        const count = pList.length;
-
-        // Estella tiene sus propios marcadores detallados por monumento en zoom cercano,
-        // pero mostramos su punto comarcal
-        if (town.id === "estella-lizarra") return;
-
-        const townIcon = L.divIcon({
-          className: "custom-town-pin",
-          html: `
-            <div style="
-              background: ${count > 0 ? "#4A4A32" : "#3A3A28"};
-              color: #fefae0;
-              border: 2px solid ${count > 0 ? "#f4a261" : "#e0c088"};
-              border-radius: 9999px;
-              padding: 4px 10px;
-              display: flex;
-              align-items: center;
-              gap: 5px;
-              font-weight: 700;
-              font-size: 11px;
-              white-space: nowrap;
-              box-shadow: 0 4px 14px rgba(0,0,0,0.3);
-              cursor: pointer;
-              transition: transform 0.2s;
-            " class="hover:scale-105">
-              <span>🏰</span>
-              <span>${town.name.split("-")[0]}</span>
-              ${count > 0 ? `<span style="background:#e76f51;color:#fff;padding:1px 6px;border-radius:9999px;font-size:10px">${count}</span>` : ""}
-            </div>
-          `,
-          iconSize: [count > 0 ? 100 : 80, 28],
-          iconAnchor: [count > 0 ? 50 : 40, 14],
-        });
-
-        const townMarker = L.marker(town.coords, { icon: townIcon }).addTo(map);
-
-        townMarker.on("click", () => {
-          setSelectedSelection({
-            type: "town",
-            data: town,
-            photos: pList
-          });
-          setDecadeFilter(null);
-          map.setView(town.coords, 14, { animate: true });
-        });
-
-        townMarker.bindTooltip(
-          `<strong>${town.name}</strong><br/>${count > 0 ? `📷 <b>${count} fotografías</b> históricas<br/>` : ""}<span style="color:#666;font-size:10px">${town.description || ""}</span>`,
-          {
-            direction: "top",
-            offset: [0, -14],
-            className: "font-sans text-xs shadow-md rounded-lg py-1 px-2 border border-amber-200",
-          }
-        );
-        markersRef.current.push(townMarker);
+        resizeObserver = new ResizeObserver(() => map.invalidateSize());
+        resizeObserver.observe(mapContainerRef.current);
+      })
+      .catch((err) => {
+        console.error("Error cargando Leaflet:", err);
       });
-
-      // Añadir marcadores por cada punto histórico de Estella
-      ESTELLA_LANDMARKS.forEach((lm) => {
-        const count = landmarkPhotosMap.get(lm.id)?.length || 0;
-        if (count === 0) return;
-
-        const customIcon = L.divIcon({
-          className: "custom-map-pin",
-          html: `
-            <div style="
-              background: #5A5A40;
-              color: #fefae0;
-              border: 2px solid #d4a373;
-              border-radius: 9999px;
-              width: 38px;
-              height: 38px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              font-weight: bold;
-              font-size: 13px;
-              box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-              cursor: pointer;
-              transition: transform 0.2s;
-            " class="hover:scale-110">
-              ${count}
-            </div>
-          `,
-          iconSize: [38, 38],
-          iconAnchor: [19, 19],
-        });
-
-        const marker = L.marker(lm.coords, { icon: customIcon }).addTo(map);
-
-        marker.on("click", () => {
-          setSelectedSelection({
-            type: "landmark",
-            data: lm,
-            photos: landmarkPhotosMap.get(lm.id) || []
-          });
-          setDecadeFilter(null);
-          map.setView(lm.coords, 16, { animate: true });
-        });
-
-        marker.bindTooltip(`<strong>${lm.name}</strong><br/>${count} fotos históricas`, {
-          direction: "top",
-          offset: [0, -18],
-          className: "font-sans text-xs shadow-md rounded-lg py-1 px-2 border border-amber-200",
-        });
-
-        markersRef.current.push(marker);
-      });
-    };
-
-    initLeaflet();
 
     return () => {
       isCancelled = true;
+      resizeObserver?.disconnect();
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
+      setMapReady(false);
     };
-  }, [landmarkPhotosMap, townPhotosMap]);
+  }, []);
+
+  // 2. Sync markers whenever map or photo sets update
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const L = (window as any).L;
+    if (!mapReady || !map || !L) return;
+
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    // Añadir marcadores para cada municipio de Navarra
+    NAVARRA_TOWNS.forEach((town) => {
+      const pList = townPhotosMap.get(town.id) || [];
+      const count = pList.length;
+      if (town.id === "estella-lizarra") return;
+
+      const townIcon = L.divIcon({
+        className: "custom-town-pin",
+        html: `
+          <div style="
+            background: ${count > 0 ? "#3f3f2c" : "#6c6c5a"};
+            color: #faf9f5;
+            border: 2px solid ${count > 0 ? "#e6a96b" : "#d8d5c9"};
+            border-radius: 9999px;
+            padding: 3px 9px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-weight: 700;
+            font-size: 11px;
+            white-space: nowrap;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.28);
+            cursor: pointer;
+          ">
+            <span>${town.name.split("-")[0]}</span>
+            ${count > 0 ? `<span style="background:#b45309;color:#fff;padding:0 5px;border-radius:9999px;font-size:10px">${count}</span>` : ""}
+          </div>
+        `,
+        iconSize: [count > 0 ? 100 : 76, 26],
+        iconAnchor: [count > 0 ? 50 : 38, 13],
+      });
+
+      const townMarker = L.marker(town.coords, { icon: townIcon }).addTo(map);
+      townMarker.on("click", () => {
+        setSelectedSelection({ type: "town", data: town, photos: pList });
+        setDecadeFilter(null);
+        map.setView(town.coords, 14, { animate: true });
+      });
+      townMarker.bindTooltip(
+        `<strong>${town.name}</strong><br/>${count > 0 ? `<b>${count} fotografías</b> históricas<br/>` : ""}<span style="color:#666;font-size:10px">${town.description || ""}</span>`,
+        { direction: "top", offset: [0, -14], className: "font-sans text-xs shadow-md rounded-lg py-1 px-2 border border-amber-200" }
+      );
+      markersRef.current.push(townMarker);
+    });
+
+    // Añadir marcadores por cada punto histórico de Estella
+    ESTELLA_LANDMARKS.forEach((lm) => {
+      const count = landmarkPhotosMap.get(lm.id)?.length || 0;
+      if (count === 0) return;
+
+      const customIcon = L.divIcon({
+        className: "custom-map-pin",
+        html: `
+          <div style="
+            background: #5A5A40;
+            color: #fefae0;
+            border: 2px solid #d4a373;
+            border-radius: 9999px;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 12px;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+            cursor: pointer;
+          ">${count}</div>
+        `,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+      });
+
+      const marker = L.marker(lm.coords, { icon: customIcon }).addTo(map);
+      marker.on("click", () => {
+        setSelectedSelection({ type: "landmark", data: lm, photos: landmarkPhotosMap.get(lm.id) || [] });
+        setDecadeFilter(null);
+        map.setView(lm.coords, 16, { animate: true });
+      });
+      marker.bindTooltip(`<strong>${lm.name}</strong><br/>${count} fotos históricas`, {
+        direction: "top",
+        offset: [0, -18],
+        className: "font-sans text-xs shadow-md rounded-lg py-1 px-2 border border-amber-200",
+      });
+      markersRef.current.push(marker);
+    });
+  }, [mapReady, landmarkPhotosMap, townPhotosMap]);
+
+  // 3. Deep-link support: /mapa?landmark=... or /mapa?town=...
+  useEffect(() => {
+    if (loading || !mapReady) return;
+    const lmParam = searchParams.get("landmark");
+    const townParam = searchParams.get("town");
+    if (lmParam) {
+      const lm = ESTELLA_LANDMARKS.find((x) => x.id === lmParam || x.matchIds?.includes(lmParam));
+      if (lm) {
+        setSelectedSelection({ type: "landmark", data: lm, photos: landmarkPhotosMap.get(lm.id) || [] });
+        mapInstanceRef.current?.setView(lm.coords, 16, { animate: false });
+        return;
+      }
+    }
+    if (townParam) {
+      const t = NAVARRA_TOWNS.find((x) => x.id === townParam);
+      if (t) {
+        setSelectedSelection({ type: "town", data: t, photos: townPhotosMap.get(t.id) || [] });
+        mapInstanceRef.current?.setView(t.coords, 14, { animate: false });
+      }
+    }
+  }, [loading, mapReady, searchParams, landmarkPhotosMap, townPhotosMap]);
 
   return (
     <div className="space-y-6">

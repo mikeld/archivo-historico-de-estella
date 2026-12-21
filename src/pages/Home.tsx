@@ -7,7 +7,6 @@ import {
   AlertCircle,
   Sparkles,
   Loader2,
-  Landmark,
   Heart,
   Tag,
   ChevronDown,
@@ -15,22 +14,20 @@ import {
   Users,
   Camera,
   MapPin,
-  Building2,
-  Check,
-  Filter,
+  SlidersHorizontal,
+  ScrollText,
+  ArrowLeftRight,
+  History,
+  ArrowRight,
 } from "lucide-react";
 import { cn } from "../lib/utils";
-import { motion, AnimatePresence } from "motion/react";
 import { PhotoDetailModal } from "../components/PhotoDetailModal";
 import { FeaturedContent } from "../components/FeaturedContent";
-import { EfemeridesCard } from "../components/EfemeridesCard";
 import { Link } from "react-router-dom";
-import { Newspaper, History, ArrowLeftRight } from "lucide-react";
 import { doc, getDoc, updateDoc, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { getArchivePhotos, getArchivePhotoById } from "../lib/dataService";
 import { ARCHIVO_IA_URL } from "../services/cronistaService";
-import { NAVARRA_TOWNS, NAVARRA_MERINDADES } from "../data/navarra-towns";
 import {
   buildSearchIndex,
   scorePhotoForQuery,
@@ -59,18 +56,174 @@ export function normalizeText(text: string): string {
     .trim();
 }
 
+/** Canonical key so "estella_lizarra" and "estella-lizarra" merge into one tag. */
+function normalizeTagKey(tag: string): string {
+  return normalizeText(tag)
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+function isKnownValue(v?: string | null): v is string {
+  if (!v) return false;
+  const clean = v.trim().toLowerCase();
+  return clean.length > 0 && !["desconocido", "desconocida", "sin autor", "anonimo", "anónimo", "unknown"].includes(clean);
+}
+
+function shortSourceLabel(photo: Photo): string {
+  if (photo.archiveReference || photo.collection?.includes("Archivo General de Navarra")) {
+    return "AGN";
+  }
+  if (photo.collection?.includes("La Pamplona desaparecida")) {
+    return "Memoria Navarra";
+  }
+  if (photo.facebookPostUrl || photo.id.startsWith("fb_") || photo.collection?.includes("Facebook")) {
+    return "Memoria vecinal";
+  }
+  return "";
+}
+
+type CollectionFilter = "all" | "agn" | "estella-fb" | "navarra-fb";
+
+const TIERRA_ESTELLA_TOKENS = [
+  "estella", "viana", "ayegui", "irache", "monjardin", "arellano",
+  "abarzuza", "lodosa", "san adrian", "san-adrian", "los arcos", "los-arcos",
+  "lerin", "mendavia", "sartaguda", "andosilla", "carcar", "sesma",
+  "dicastillo", "allo", "villatuerta", "cirauqui", "zirauki", "maneru",
+  "oteiza", "salinas de oro", "murieta", "ancin", "amescoa", "yerri",
+  "allin", "berrueza", "lana", "urbasa",
+];
+
+function isTierraEstella(photo: Photo): boolean {
+  if (photo.merindad === "Estella") return true;
+  const hay = normalizeText(photo.townSlug || photo.town || "");
+  return TIERRA_ESTELLA_TOKENS.some((t) => hay.includes(t));
+}
+
+function PhotoCard({
+  photo,
+  idx,
+  isFavorite,
+  onOpen,
+  onToggleFavorite,
+  onSelectTag,
+}: {
+  key?: React.Key;
+  photo: Photo;
+  idx: number;
+  isFavorite: boolean;
+  onOpen: () => void;
+  onToggleFavorite: (e: React.MouseEvent, id: string) => void;
+  onSelectTag: (tagKey: string) => void;
+}) {
+  const sourceLabel = shortSourceLabel(photo);
+  const placeLabel = photo.town || (photo.location && photo.location !== "Estella-Lizarra" ? photo.location : "");
+  const metaParts = [
+    placeLabel,
+    isKnownValue(photo.photographer) ? photo.photographer : "",
+    sourceLabel,
+  ].filter(Boolean);
+
+  // Deduplicate display tags per card
+  const uniqueTags = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of photo.tags || []) {
+      const k = normalizeTagKey(t);
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(t);
+      }
+      if (out.length >= 2) break;
+    }
+    return out;
+  }, [photo.tags]);
+
+  return (
+    <article
+      onClick={onOpen}
+      className="flex flex-col group bg-white rounded-2xl border border-[#e6e4dc] overflow-hidden hover:shadow-lg hover:border-[#cfccc0] transition-all cursor-pointer"
+    >
+      <div className="w-full bg-[#eae8df] relative overflow-hidden aspect-[4/3]">
+        <img
+          src={photo.thumbnailUrl || photo.imageUrl}
+          alt={photo.title || photo.description || "Fotografía histórica de Navarra"}
+          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          loading={idx < 8 ? "eager" : "lazy"}
+          decoding="async"
+          // @ts-ignore fetchPriority is standard in modern browsers
+          fetchPriority={idx < 4 ? "high" : "auto"}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
+
+        {photo.year && (
+          <span className="absolute top-2.5 right-2.5 bg-black/65 backdrop-blur-xs text-white px-2 py-0.5 rounded-md text-[11px] font-semibold tracking-wide">
+            {photo.year}
+          </span>
+        )}
+
+        <button
+          type="button"
+          onClick={(e) => onToggleFavorite(e, photo.id)}
+          className={cn(
+            "absolute bottom-2.5 right-2.5 p-2 rounded-full backdrop-blur-xs transition-all cursor-pointer",
+            isFavorite
+              ? "bg-red-500 text-white shadow-md"
+              : "bg-black/35 text-white/85 opacity-0 group-hover:opacity-100 hover:bg-red-500 hover:text-white"
+          )}
+          aria-label={isFavorite ? "Quitar de favoritos" : "Guardar en favoritos"}
+          title={isFavorite ? "Quitar de favoritos" : "Guardar en favoritos"}
+        >
+          <Heart className={cn("w-3.5 h-3.5", isFavorite && "fill-current")} />
+        </button>
+      </div>
+
+      <div className="p-3.5 flex flex-col flex-1 justify-between gap-2">
+        <div>
+          <h3 className="text-[13.5px] font-medium text-[#22221a] line-clamp-2 leading-snug group-hover:text-[#3f3f2c]">
+            {photo.title || photo.description || "Fotografía histórica"}
+          </h3>
+          {metaParts.length > 0 && (
+            <p className="text-[11px] text-gray-500 truncate mt-1">
+              {metaParts.join(" · ")}
+            </p>
+          )}
+        </div>
+
+        {uniqueTags.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {uniqueTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTag(normalizeTagKey(tag));
+                }}
+                className="px-2 py-0.5 bg-[#f5f3ea] text-[#5A5A40] text-[10px] font-medium rounded-full border border-[#e7e4d7] hover:bg-[#eae6d5] cursor-pointer transition-colors"
+              >
+                {formatTag(tag)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export function Home({ user, userRole }: { user: User | null; userRole?: string }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
-  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [displayLimit, setDisplayLimit] = useState(60);
   const [error, setError] = useState<string | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedTown, setSelectedTown] = useState<string | null>(null);
-  const [decadeFilter, setDecadeFilter] = useState<number | null>(null);
-  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [selectedTown, setSelectedTown] = useState<string>("all");
+  const [decadeFilter, setDecadeFilter] = useState<string>("all");
+  const [collectionFilter, setCollectionFilter] = useState<CollectionFilter>("all");
+  const [activeTagKey, setActiveTagKey] = useState<string | null>(null);
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [showAllTags, setShowAllTags] = useState(false);
   const [filterWithPeople, setFilterWithPeople] = useState(false);
   const [filterWithPhotographer, setFilterWithPhotographer] = useState(false);
@@ -83,15 +236,14 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
 
-  // Initial load — 0 Firestore reads (loads from static Hostinger catalog)
+  // Initial load — 0 Firestore reads (static catalog JSON)
   useEffect(() => {
     async function loadPhotos() {
       try {
         setLoading(true);
         const data = await getArchivePhotos();
         setPhotos(data);
-        setTotalCount(data.length);
-      } catch (err) {
+      } catch {
         setError("Error al cargar fotos del archivo");
       } finally {
         setLoading(false);
@@ -100,24 +252,17 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
     loadPhotos();
   }, []);
 
-  // Display more photos as user scrolls (instant, in-memory)
   const loadMore = useCallback(() => {
     setDisplayLimit((prev) => prev + 60);
   }, []);
 
-  // Robust callback ref for infinite scroll sentinel
   const sentinelCallback = useCallback(
     (node: HTMLDivElement | null) => {
-      if (observerRef.current) {
-        observerRef.current.disconnect();
-      }
+      if (observerRef.current) observerRef.current.disconnect();
       if (!node) return;
-
       observerRef.current = new IntersectionObserver(
         (entries) => {
-          if (entries[0].isIntersecting) {
-            loadMore();
-          }
+          if (entries[0].isIntersecting) loadMore();
         },
         { rootMargin: "600px" }
       );
@@ -126,20 +271,23 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
     [loadMore]
   );
 
-  // Load favorites from Firestore
+  // Favorites
   useEffect(() => {
     if (!user) return;
-    getDoc(doc(db, "users", user.uid)).then((snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        setFavorites(new Set(data.favorites || []));
-      }
-    }).catch(() => {});
+    getDoc(doc(db, "users", user.uid))
+      .then((snap) => {
+        if (snap.exists()) setFavorites(new Set(snap.data().favorites || []));
+      })
+      .catch(() => {});
   }, [user]);
 
-  // Deep-link check: open photo if URL has ?photo=ID or #photo-ID
+  // Deep-link on initial load (?photo=ID or #photo-ID)
   useEffect(() => {
+    if (photos.length === 0) return;
     const params = new URLSearchParams(window.location.search);
+    const qParam = params.get("q");
+    if (qParam && !searchTerm) setSearchTerm(qParam);
+
     let photoId = params.get("photo");
     if (!photoId && window.location.hash.startsWith("#photo-")) {
       photoId = window.location.hash.replace("#photo-", "");
@@ -157,47 +305,63 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
         }
       });
     }
-  }, [photos]);
+  }, [photos.length]);
+
+  const handleOpenPhotoAt = useCallback(
+    (idx: number, photoId: string) => {
+      setSelectedIndex(idx);
+      const url = new URL(window.location.href);
+      url.searchParams.set("photo", photoId);
+      window.history.replaceState({}, "", url.pathname + url.search);
+    },
+    []
+  );
 
   const handleCloseModal = useCallback(() => {
     setSelectedIndex(null);
-    const params = new URLSearchParams(window.location.search);
-    if (params.has("photo")) {
-      params.delete("photo");
-      const newQuery = params.toString() ? `?${params.toString()}` : window.location.pathname;
-      window.history.replaceState({}, "", newQuery);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("photo")) {
+      url.searchParams.delete("photo");
+      window.history.replaceState({}, "", url.pathname + url.search);
     }
     if (window.location.hash.startsWith("#photo-")) {
-      window.history.replaceState({}, "", window.location.pathname + window.location.search);
+      window.history.replaceState({}, "", url.pathname + url.search);
     }
   }, []);
 
-  const toggleFavorite = useCallback(async (e: React.MouseEvent, photoId: string) => {
-    e.stopPropagation();
-    if (!user) { alert("Inicia sesión para guardar favoritos"); return; }
-    const newFavs = new Set(favorites);
-    if (newFavs.has(photoId)) newFavs.delete(photoId);
-    else newFavs.add(photoId);
-    setFavorites(newFavs);
-    try {
-      const uRef = doc(db, "users", user.uid);
-      const uSnap = await getDoc(uRef);
-      if (uSnap.exists()) {
-        await updateDoc(uRef, { favorites: [...newFavs] });
-      } else {
-        await setDoc(uRef, { favorites: [...newFavs], email: user.email, createdAt: new Date() });
+  const toggleFavorite = useCallback(
+    async (e: React.MouseEvent, photoId: string) => {
+      e.stopPropagation();
+      if (!user) {
+        alert("Inicia sesión para guardar favoritos");
+        return;
       }
-    } catch (e) { console.error(e); }
-  }, [user, favorites]);
+      const newFavs = new Set(favorites);
+      if (newFavs.has(photoId)) newFavs.delete(photoId);
+      else newFavs.add(photoId);
+      setFavorites(newFavs);
+      try {
+        const uRef = doc(db, "users", user.uid);
+        const uSnap = await getDoc(uRef);
+        if (uSnap.exists()) await updateDoc(uRef, { favorites: [...newFavs] });
+        else await setDoc(uRef, { favorites: [...newFavs], email: user.email, createdAt: new Date() });
+      } catch (err) {
+        console.error(err);
+      }
+    },
+    [user, favorites]
+  );
 
   const searchIndex = useMemo(() => buildSearchIndex(photos), [photos]);
 
   const handleAiSearch = async () => {
-    if (!searchTerm.trim()) { setAiResultIds(null); return; }
+    if (!searchTerm.trim()) {
+      setAiResultIds(null);
+      return;
+    }
     setIsAiSearching(true);
     setAiResultIds(null);
     try {
-      // La IA (en el servidor) traduce la búsqueda a términos; el filtrado se hace aquí con el catálogo
       const resp = await fetch(ARCHIVO_IA_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -209,12 +373,10 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
       const scored = photos
         .map((p) => {
           const entry = searchIndex.get(p.id);
-          const score = entry ? scorePhotoForAiTerms(entry, terms) : 0;
-          return { id: p.id, score };
+          return { id: p.id, score: entry ? scorePhotoForAiTerms(entry, terms) : 0 };
         })
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score);
-      // Solo las que coinciden con relevancia suficiente comparadas con la mejor
       const minScore = Math.max(8, Math.ceil((scored[0]?.score ?? 0) * 0.25));
       setAiResultIds(scored.filter((x) => x.score >= minScore).map((x) => x.id));
     } catch (err) {
@@ -225,35 +387,74 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
     }
   };
 
-  // All unique tags sorted by frequency
-  const tagCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    photos.forEach((p) => (p.tags || []).forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
-    return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  // Dynamic town list covering ALL municipalities present in photos.json
+  const townOptions = useMemo(() => {
+    const map = new Map<string, { label: string; count: number }>();
+    let teCount = 0;
+    for (const p of photos) {
+      if (isTierraEstella(p)) teCount++;
+      const label = (p.town || "Estella-Lizarra").trim();
+      if (!isKnownValue(label)) continue;
+      const key = normalizeText(label);
+      const prev = map.get(key);
+      if (prev) prev.count++;
+      else map.set(key, { label, count: 1 });
+    }
+    const items = [...map.entries()]
+      .map(([key, val]) => ({ key, ...val }))
+      .sort((a, b) => b.count - a.count);
+    return { items, teCount, distinctCount: items.length };
   }, [photos]);
 
-  const topTags = showAllTags ? tagCounts : tagCounts.slice(0, 20);
+  // Deduplicated tags sorted by frequency (merges estella_lizarra & estella-lizarra)
+  const tagCounts = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    for (const p of photos) {
+      const seenInPhoto = new Set<string>();
+      for (const t of p.tags || []) {
+        const key = normalizeTagKey(t);
+        if (!key || seenInPhoto.has(key)) continue;
+        seenInPhoto.add(key);
+        const prev = map.get(key);
+        if (prev) prev.count++;
+        else map.set(key, { key, label: formatTag(t), count: 1 });
+      }
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count);
+  }, [photos]);
 
-  // Available decades - includes full range of historical Estella photos
+  const topTags = showAllTags ? tagCounts : tagCounts.slice(0, 18);
+
+  // Available decades
   const decades = useMemo(() => {
-    const ds = new Set<number>([1900, 1910, 1920, 1930, 1940, 1950, 1960, 1970, 1980]);
+    const ds = new Set<number>([1900, 1910, 1920, 1930, 1940, 1950, 1960, 1970, 1980, 1990]);
     photos.forEach((p) => {
-      if (p.year) ds.add(Math.floor(p.year / 10) * 10);
+      if (p.year && p.year >= 1880 && p.year <= 1999) ds.add(Math.floor(p.year / 10) * 10);
       (p.tags || []).forEach((t) => {
         const m = t.match(/anos?_(\d{2})/);
-        if (m) {
-          const y = parseInt(m[1], 10);
-          ds.add(1900 + y);
-        }
+        if (m) ds.add(1900 + parseInt(m[1], 10));
       });
     });
-    return Array.from(ds).filter((d) => d >= 1880 && d <= 1990).sort();
+    return Array.from(ds).sort();
+  }, [photos]);
+
+  const countWithPeople = useMemo(() => photos.filter((p) => p.people && p.people.length > 0).length, [photos]);
+  const countWithLandmark = useMemo(() => photos.filter((p) => !!p.landmarkId).length, [photos]);
+  const countWithPhotographer = useMemo(() => photos.filter((p) => isKnownValue(p.photographer)).length, [photos]);
+
+  const collectionCounts = useMemo(() => {
+    let agn = 0, estellaFb = 0, navarraFb = 0;
+    for (const p of photos) {
+      if (p.archiveReference || p.collection?.includes("Archivo General de Navarra")) agn++;
+      else if (p.collection?.includes("La Pamplona desaparecida")) navarraFb++;
+      else estellaFb++;
+    }
+    return { agn, estellaFb, navarraFb };
   }, [photos]);
 
   const filteredPhotos = useMemo(() => {
     let base = photos;
     if (isAiMode && aiResultIds !== null) {
-      // En el orden de la IA (de más a menos coincidencias), no en el del catálogo
       const byId = new Map(photos.map((p) => [p.id, p]));
       base = aiResultIds.map((id) => byId.get(id)).filter((p): p is Photo => !!p);
     }
@@ -268,45 +469,35 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
         if (score <= 0) return false;
         scores!.set(photo.id, score);
       }
-      if (selectedTown) {
+      if (selectedTown !== "all") {
         if (selectedTown === "tierra-estella") {
-          const isTE =
-            photo.merindad === "Estella" ||
-            (photo.townSlug || photo.town || "").toLowerCase().includes("estella") ||
-            [
-              "viana", "ayegui", "irache", "monjardin", "monjardín", "arellano",
-              "abarzuza", "abárzuza", "lodosa", "san adrian", "san adrián", "san-adrian",
-              "los arcos", "los-arcos", "lerin", "lerín", "mendavia", "sartaguda",
-              "andocilla", "andosilla", "carcar", "cárcar", "sesma", "dicastillo",
-              "allo", "villatuerta", "cirauqui", "zirauki", "maneru", "mañeru",
-              "oteiza", "salinas de oro", "murieta", "ancin", "ancín", "amescoa",
-              "améscoa", "yerri", "allin", "allín", "berrueza", "lana", "urbasa"
-            ].some((t) => (photo.townSlug || photo.town || "").toLowerCase().includes(t));
-          if (!isTE) return false;
+          if (!isTierraEstella(photo)) return false;
         } else {
-          const pTown = (photo.townSlug || photo.town || "Estella-Lizarra").toLowerCase();
-          if (!pTown.includes(selectedTown.toLowerCase()) && !(selectedTown === "estella-lizarra" && !photo.town)) {
-            return false;
-          }
+          const pTown = normalizeText(photo.town || "Estella-Lizarra");
+          if (pTown !== selectedTown) return false;
         }
       }
-      if (filterWithPeople && (!photo.people || photo.people.length === 0)) {
-        return false;
+      if (collectionFilter !== "all") {
+        const isAgn = Boolean(photo.archiveReference || photo.collection?.includes("Archivo General de Navarra"));
+        const isNavFb = Boolean(photo.collection?.includes("La Pamplona desaparecida"));
+        if (collectionFilter === "agn" && !isAgn) return false;
+        if (collectionFilter === "navarra-fb" && !isNavFb) return false;
+        if (collectionFilter === "estella-fb" && (isAgn || isNavFb)) return false;
       }
-      if (filterWithPhotographer && (!photo.photographer || photo.photographer.trim() === "")) {
-        return false;
-      }
-      if (filterWithLandmark && !photo.landmarkId) {
-        return false;
-      }
-      if (decadeFilter !== null) {
-        const decShort = String(decadeFilter).slice(2);
+      if (filterWithPeople && (!photo.people || photo.people.length === 0)) return false;
+      if (filterWithPhotographer && !isKnownValue(photo.photographer)) return false;
+      if (filterWithLandmark && !photo.landmarkId) return false;
+      if (decadeFilter !== "all") {
+        const dec = Number(decadeFilter);
+        const decShort = String(dec).slice(2);
         const tagMatch = (photo.tags || []).some((t) => t === `anos_${decShort}` || t === `ano_${decShort}`);
-        const yearMatch = photo.year && Math.floor(photo.year / 10) * 10 === decadeFilter;
-        if (!yearMatch && !tagMatch) return false;
+        const yearMatch = photo.year && Math.floor(photo.year / 10) * 10 === dec;
+        const decadeStrMatch = photo.decade === `${dec}s`;
+        if (!yearMatch && !tagMatch && !decadeStrMatch) return false;
       }
-      if (activeTag) {
-        if (!(photo.tags || []).includes(activeTag)) return false;
+      if (activeTagKey) {
+        const hasTag = (photo.tags || []).some((t) => normalizeTagKey(t) === activeTagKey);
+        if (!hasTag) return false;
       }
       return true;
     });
@@ -314,646 +505,549 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
     if (scores) {
       results.sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0));
     }
-
     return results;
-  }, [photos, searchIndex, searchTerm, selectedTown, filterWithPeople, filterWithPhotographer, filterWithLandmark, decadeFilter, activeTag, isAiMode, aiResultIds]);
+  }, [
+    photos,
+    searchIndex,
+    searchTerm,
+    selectedTown,
+    collectionFilter,
+    filterWithPeople,
+    filterWithPhotographer,
+    filterWithLandmark,
+    decadeFilter,
+    activeTagKey,
+    isAiMode,
+    aiResultIds,
+  ]);
 
-  // Handlers inteligentes para filtros de calidad
-  const toggleFilterWithPeople = () => {
-    if (!filterWithPeople && selectedTown) {
-      const townHasPeople = photos.some(
-        (p) =>
-          (p.townSlug === selectedTown || (p.town && p.town.toLowerCase().includes(selectedTown.toLowerCase()))) &&
-          p.people &&
-          p.people.length > 0
-      );
-      if (!townHasPeople) setSelectedTown(null);
-    }
-    setFilterWithPeople(!filterWithPeople);
-  };
+  const advancedFilterCount =
+    (filterWithPeople ? 1 : 0) +
+    (filterWithPhotographer ? 1 : 0) +
+    (filterWithLandmark ? 1 : 0) +
+    (activeTagKey ? 1 : 0);
 
-  const toggleFilterWithLandmark = () => {
-    if (!filterWithLandmark && selectedTown) {
-      const townHasLandmark = photos.some(
-        (p) =>
-          (p.townSlug === selectedTown || (p.town && p.town.toLowerCase().includes(selectedTown.toLowerCase()))) &&
-          !!p.landmarkId
-      );
-      if (!townHasLandmark) setSelectedTown(null);
-    }
-    setFilterWithLandmark(!filterWithLandmark);
-  };
-
-  const toggleFilterWithPhotographer = () => {
-    if (!filterWithPhotographer && selectedTown) {
-      const townHasPhotographer = photos.some(
-        (p) =>
-          (p.townSlug === selectedTown || (p.town && p.town.toLowerCase().includes(selectedTown.toLowerCase()))) &&
-          !!p.photographer?.trim()
-      );
-      if (!townHasPhotographer) setSelectedTown(null);
-    }
-    setFilterWithPhotographer(!filterWithPhotographer);
-  };
-
-  // Contadores dinámicos para los filtros inteligentes
-  const countWithPeople = useMemo(() => photos.filter((p) => p.people && p.people.length > 0).length, [photos]);
-  const countWithLandmark = useMemo(() => photos.filter((p) => !!p.landmarkId).length, [photos]);
-  const countWithPhotographer = useMemo(() => photos.filter((p) => p.photographer && p.photographer.trim() !== "").length, [photos]);
-
-  // filteredPhotos is the gallery — all loaded photos after client-side filters
-  const visiblePhotos = useMemo(() => filteredPhotos.slice(0, displayLimit), [filteredPhotos, displayLimit]);
-  const hasMore = displayLimit < filteredPhotos.length;
-
-  const selectedPhoto = selectedIndex !== null ? filteredPhotos[selectedIndex] ?? null : null;
+  const hasFilters =
+    Boolean(searchTerm.trim()) ||
+    selectedTown !== "all" ||
+    decadeFilter !== "all" ||
+    collectionFilter !== "all" ||
+    advancedFilterCount > 0 ||
+    aiResultIds !== null;
 
   const clearFilters = () => {
     setSearchTerm("");
-    setSelectedTown(null);
+    setSelectedTown("all");
+    setDecadeFilter("all");
+    setCollectionFilter("all");
     setFilterWithPeople(false);
     setFilterWithPhotographer(false);
     setFilterWithLandmark(false);
-    setDecadeFilter(null);
-    setActiveTag(null);
+    setActiveTagKey(null);
     setAiResultIds(null);
   };
 
-  const hasFilters =
-    searchTerm ||
-    selectedTown !== null ||
-    filterWithPeople ||
-    filterWithPhotographer ||
-    filterWithLandmark ||
-    decadeFilter !== null ||
-    activeTag !== null ||
-    aiResultIds !== null;
+  const visiblePhotos = useMemo(() => filteredPhotos.slice(0, displayLimit), [filteredPhotos, displayLimit]);
+  const hasMore = displayLimit < filteredPhotos.length;
+  const selectedPhoto = selectedIndex !== null ? filteredPhotos[selectedIndex] ?? null : null;
+
+  const handleOpenPhotoObj = useCallback(
+    (photo: Photo) => {
+      const idx = filteredPhotos.findIndex((p) => p.id === photo.id);
+      if (idx !== -1) {
+        handleOpenPhotoAt(idx, photo.id);
+      } else {
+        clearFilters();
+        const rawIdx = photos.findIndex((p) => p.id === photo.id);
+        if (rawIdx !== -1) handleOpenPhotoAt(rawIdx, photo.id);
+      }
+    },
+    [filteredPhotos, photos, handleOpenPhotoAt]
+  );
+
+  const activeTagLabel = useMemo(() => {
+    if (!activeTagKey) return null;
+    return tagCounts.find((t) => t.key === activeTagKey)?.label || formatTag(activeTagKey);
+  }, [activeTagKey, tagCounts]);
 
   if (error) {
     return (
-      <div className="bg-red-50 text-red-700 p-6 rounded-xl flex items-start gap-3 mt-8">
+      <div className="bg-red-50 text-red-700 p-6 rounded-2xl flex items-start gap-3 mt-8 border border-red-200">
         <AlertCircle className="w-6 h-6 shrink-0" />
-        <div><h3 className="font-semibold text-lg">Error al cargar la galería</h3><p>{error}</p></div>
+        <div>
+          <h3 className="font-semibold text-lg">Error al cargar la galería</h3>
+          <p>{error}</p>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Header & Search */}
-      <div className="bg-white/90 backdrop-blur-xl rounded-[32px] shadow-sm border border-[#e8e8e6] p-6 sm:p-10 relative overflow-hidden">
-        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-amber-200 via-[#5A5A40] to-amber-200 opacity-30" />
+  // Split photos so editorial discovery cards appear naturally after the first 12 photos when browsing unfiltered
+  const showEditorialBreak = !hasFilters && !loading && !isAiSearching && visiblePhotos.length > 12;
+  const firstBatch = showEditorialBreak ? visiblePhotos.slice(0, 12) : visiblePhotos;
+  const restBatch = showEditorialBreak ? visiblePhotos.slice(12) : [];
 
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between mb-8 gap-4">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-100 text-[10px] font-bold uppercase tracking-wider text-amber-700">
-              <Landmark className="w-3 h-3" /> Archivo Fotográfico Histórico de Navarra
-            </div>
-            <h2 className="text-4xl md:text-5xl font-serif text-[#3A3A28] leading-tight">
-              Explorar el <span className="italic text-[#5A5A40]">Archivo Histórico</span>
-            </h2>
-            <p className="text-gray-500 max-w-xl">
-              {totalCount !== null
-                ? `${totalCount.toLocaleString()} fotografías históricas catalogadas`
-                : photos.length > 0
-                ? `${photos.length.toLocaleString()}+ fotografías históricas`
-                : "Cargando archivo..."} · Estella-Lizarra y pueblos de Navarra. Busca por vecino, calle, año o fotógrafo.
+  return (
+    <div className="space-y-5">
+      {/* Compact Editorial Header + Search + Single-Row Filters (keeps photos ABOVE THE FOLD) */}
+      <section className="bg-white rounded-3xl border border-[#e5e3dc] shadow-xs p-4 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 mb-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[#2a2a1d] tracking-tight leading-tight">
+              Archivo Fotográfico de <span className="italic text-[#5A5A40]">Navarra</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
+              {loading
+                ? "Cargando catálogo histórico..."
+                : `${photos.length.toLocaleString("es-ES")} fotografías · ${townOptions.distinctCount} municipios · Estella-Lizarra y toda Navarra`}
             </p>
           </div>
-          <motion.button
-            whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}
-            onClick={() => { setIsAiMode(!isAiMode); setAiResultIds(null); }}
-            className={cn(
-              "flex items-center justify-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold transition-all shadow-md",
-              isAiMode
-                ? "bg-gradient-to-r from-purple-600 to-indigo-600 text-white"
-                : "bg-white text-[#5A5A40] border border-[#e8e8e6] hover:bg-gray-50"
-            )}
-          >
-            <Sparkles className={cn("w-4 h-4", isAiMode && "animate-pulse")} />
-            {isAiMode ? "Desactivar IA" : "Búsqueda con IA"}
-          </motion.button>
-        </div>
-
-        {/* Selector de Pueblos de Navarra */}
-        <div className="mb-5">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] uppercase tracking-wider font-bold text-gray-500 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-amber-700" /> Pueblo / Localidad:
-            </span>
-            {selectedTown && (
-              <button
-                onClick={() => setSelectedTown(null)}
-                className="text-xs text-amber-800 hover:underline font-semibold cursor-pointer"
-              >
-                Ver toda Navarra
-              </button>
-            )}
-          </div>
-          <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-thin">
-            <button
-              onClick={() => setSelectedTown(null)}
-              className={cn(
-                "px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer",
-                selectedTown === null
-                  ? "bg-[#3A3A28] text-white border-[#3A3A28] shadow-sm"
-                  : "bg-white text-gray-600 border-[#e8e8e6] hover:border-gray-400"
-              )}
-            >
-              <span>🏰 Toda Navarra</span>
-              <span className="text-[10px] opacity-70">({photos.length})</span>
-            </button>
-            {(() => {
-              const teCount = photos.filter(
-                (p) =>
-                  p.merindad === "Estella" ||
-                  (p.townSlug || p.town || "").toLowerCase().includes("estella") ||
-                  [
-                    "viana", "ayegui", "irache", "monjardin", "monjardín", "arellano",
-                    "abarzuza", "abárzuza", "lodosa", "san adrian", "san adrián",
-                    "los arcos", "lerin", "lerín", "mendavia", "sartaguda", "sesma",
-                    "dicastillo", "allo", "villatuerta", "cirauqui", "salinas de oro"
-                  ].some((t) => (p.townSlug || p.town || "").toLowerCase().includes(t))
-              ).length;
-              const isSelected = selectedTown === "tierra-estella";
-              return (
-                <button
-                  onClick={() => setSelectedTown(isSelected ? null : "tierra-estella")}
-                  className={cn(
-                    "px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer",
-                    isSelected
-                      ? "bg-amber-800 text-white border-amber-800 shadow-sm"
-                      : "bg-amber-50/80 text-amber-900 border-amber-200 hover:border-amber-400"
-                  )}
-                >
-                  <span>⭐ Tierra Estella</span>
-                  <span className="text-[10px] opacity-75">({teCount})</span>
-                </button>
-              );
-            })()}
-            {NAVARRA_TOWNS.map((town) => {
-              const count = photos.filter(
-                (p) =>
-                  p.townSlug === town.id ||
-                  (p.town && p.town.toLowerCase().includes(town.name.toLowerCase())) ||
-                  (town.id === "estella-lizarra" && !p.town)
-              ).length;
-              if (count === 0) return null; // Solo mostrar localidades con fondos digitalizados
-              const isSelected = selectedTown === town.id;
-              return (
-                <button
-                  key={town.id}
-                  onClick={() => setSelectedTown(isSelected ? null : town.id)}
-                  className={cn(
-                    "px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer",
-                    isSelected
-                      ? "bg-[#5A5A40] text-white border-[#5A5A40] shadow-sm"
-                      : "bg-white text-gray-600 border-[#e8e8e6] hover:border-[#5A5A40]"
-                  )}
-                >
-                  <span>{town.name}</span>
-                  {count > 0 && <span className="text-[10px] opacity-75">({count})</span>}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
             <Link
-              to="/upload"
-              className="px-3.5 py-1.5 rounded-full text-xs font-semibold border border-dashed border-amber-300 text-amber-800 bg-amber-50/50 hover:bg-amber-100 transition-all whitespace-nowrap flex items-center gap-1 cursor-pointer"
+              to="/documentos"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f5f3ea] hover:bg-[#eae6d5] text-[#3f3f2c] border border-[#e5e2d5] transition-colors"
             >
-              <span>+ Aportar fotos de tu pueblo</span>
+              <ScrollText className="w-3.5 h-3.5 text-amber-800" aria-hidden="true" />
+              <span>567 documentos</span>
+            </Link>
+            <Link
+              to="/mapa"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f5f3ea] hover:bg-[#eae6d5] text-[#3f3f2c] border border-[#e5e2d5] transition-colors"
+            >
+              <MapPin className="w-3.5 h-3.5 text-amber-800" aria-hidden="true" />
+              <span>Mapa histórico</span>
             </Link>
           </div>
         </div>
 
-        {/* Search bar */}
-        <div className="flex gap-3 mb-4">
-          <div className="flex-1 relative group">
-            <SearchIcon className={cn("absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 transition-colors", isAiMode ? "text-purple-400" : "text-gray-400 group-focus-within:text-[#5A5A40]")} />
+        {/* Integrated Search Bar with inline IA toggle */}
+        <div className="flex gap-2 mb-3">
+          <div className="flex-1 relative flex items-center">
+            <SearchIcon
+              className={cn(
+                "absolute left-3.5 h-4 w-4 pointer-events-none transition-colors",
+                isAiMode ? "text-purple-500" : "text-gray-400"
+              )}
+              aria-hidden="true"
+            />
             <input
-              type="text"
+              type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && isAiMode) handleAiSearch(); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && isAiMode) handleAiSearch();
+              }}
+              aria-label="Buscar fotografías"
               className={cn(
-                "block w-full pl-12 pr-10 py-3.5 border rounded-2xl bg-[#eae8e3]/30 sm:text-base transition-all focus:outline-none",
+                "w-full pl-10 pr-28 py-2.5 rounded-2xl border text-sm transition-all focus:outline-none",
                 isAiMode
-                  ? "border-purple-200 focus:ring-2 focus:ring-purple-400/30 focus:border-purple-400 placeholder-purple-300"
-                  : "border-transparent focus:bg-white focus:ring-2 focus:ring-[#5A5A40]/20 focus:border-[#5A5A40] placeholder-gray-400 shadow-inner"
+                  ? "bg-purple-50/40 border-purple-300 focus:ring-2 focus:ring-purple-400/25 placeholder-purple-400"
+                  : "bg-[#f6f5f0] border-transparent focus:bg-white focus:border-[#5A5A40] focus:ring-2 focus:ring-[#5A5A40]/15 placeholder-gray-400"
               )}
-              placeholder={isAiMode ? "Pregúntame algo (ej: fotos de la plaza en los años 50)..." : "Buscar por vecino, calle, comercio, plaza, fotógrafo o año..."}
+              placeholder={
+                isAiMode
+                  ? "Describe lo que buscas (ej: plaza llena en los años 50)..."
+                  : "Buscar calle, pueblo, vecino, fotógrafo o año..."
+              }
             />
             {searchTerm && (
-              <button onClick={() => { setSearchTerm(""); setAiResultIds(null); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer">
-                <X className="h-4 w-4" />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm("");
+                  setAiResultIds(null);
+                }}
+                className="absolute right-[92px] text-gray-400 hover:text-gray-700 p-1 cursor-pointer"
+                aria-label="Borrar búsqueda"
+              >
+                <X className="h-3.5 w-3.5" />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setIsAiMode((v) => !v);
+                setAiResultIds(null);
+              }}
+              className={cn(
+                "absolute right-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer",
+                isAiMode
+                  ? "bg-purple-600 text-white shadow-xs"
+                  : "bg-white text-[#5A5A40] border border-[#e5e3dc] hover:bg-[#f5f3ea]"
+              )}
+              title="Activar búsqueda inteligente con IA"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isAiMode ? "IA activa" : "IA"}</span>
+            </button>
           </div>
           {isAiMode && (
-            <motion.button
-              initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }}
+            <button
+              type="button"
               onClick={handleAiSearch}
               disabled={isAiSearching || !searchTerm.trim()}
-              className="bg-[#6A4C93] hover:bg-[#583980] disabled:opacity-50 text-white px-6 py-3.5 rounded-2xl text-sm font-bold transition-all flex items-center gap-2 whitespace-nowrap shadow-lg cursor-pointer"
+              className="bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white px-4 py-2.5 rounded-2xl text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
-              {isAiSearching ? <Loader2 className="w-5 h-5 animate-spin" /> : <><Sparkles className="w-4 h-4" /> Buscar</>}
-            </motion.button>
-          )}
-        </div>
-
-        {/* Filtros Inteligentes de Calidad */}
-        <div className="flex flex-wrap items-center gap-2 mb-5">
-          <button
-            onClick={toggleFilterWithPeople}
-            className={cn(
-              "px-3 py-1.5 rounded-full text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer",
-              filterWithPeople
-                ? "bg-purple-100 text-purple-900 border-purple-300 shadow-sm"
-                : "bg-white text-gray-600 border-gray-200 hover:border-purple-300"
-            )}
-          >
-            <Users className="w-3.5 h-3.5 text-purple-600" />
-            <span>Vecinos identificados</span>
-            <span className="bg-purple-200/60 text-purple-900 text-[10px] font-bold px-1.5 py-0.2 rounded-full">
-              {countWithPeople}
-            </span>
-          </button>
-
-          <button
-            onClick={toggleFilterWithLandmark}
-            className={cn(
-              "px-3 py-1.5 rounded-full text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer",
-              filterWithLandmark
-                ? "bg-amber-100 text-amber-900 border-amber-300 shadow-sm"
-                : "bg-white text-gray-600 border-gray-200 hover:border-amber-300"
-            )}
-          >
-            <MapPin className="w-3.5 h-3.5 text-amber-700" />
-            <span>Ubicadas en el mapa</span>
-            <span className="bg-amber-200/60 text-amber-900 text-[10px] font-bold px-1.5 py-0.2 rounded-full">
-              {countWithLandmark}
-            </span>
-          </button>
-
-          <button
-            onClick={toggleFilterWithPhotographer}
-            className={cn(
-              "px-3 py-1.5 rounded-full text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer",
-              filterWithPhotographer
-                ? "bg-blue-100 text-blue-900 border-blue-300 shadow-sm"
-                : "bg-white text-gray-600 border-gray-200 hover:border-blue-300"
-            )}
-          >
-            <Camera className="w-3.5 h-3.5 text-blue-600" />
-            <span>Con fotógrafo acreditado</span>
-            <span className="bg-blue-200/60 text-blue-900 text-[10px] font-bold px-1.5 py-0.2 rounded-full">
-              {countWithPhotographer}
-            </span>
-          </button>
-
-          {hasFilters && (
-            <button
-              onClick={clearFilters}
-              className="text-xs text-red-600 hover:text-red-800 font-semibold flex items-center gap-1 ml-auto cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" /> Limpiar filtros
+              {isAiSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : "Buscar"}
             </button>
           )}
         </div>
 
-        {/* Quick search chips */}
-        {!searchTerm && (
-          <div className="flex flex-wrap items-center gap-1.5 mb-5 text-xs text-gray-500">
-            <span className="text-[11px] uppercase tracking-wider font-semibold text-gray-400 mr-1">Populares:</span>
-            {[
-              "Plaza de los Fueros",
-              "Puente de la Cárcel",
-              "San Pedro",
-              "Gigantes",
-              "Fiestas",
-              "Tren Vasco-Navarro",
-              "El Puy",
-              "Plaza de Santiago",
-              "Rúa",
-            ].map((sug) => (
-              <button
-                key={sug}
-                onClick={() => setSearchTerm(sug)}
-                className="px-2.5 py-1 bg-[#eae8e3]/50 hover:bg-amber-100 text-gray-700 hover:text-amber-900 rounded-full transition-colors text-xs font-medium cursor-pointer"
-              >
-                {sug}
-              </button>
+        {/* Single-row Compact Filter Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedTown}
+            onChange={(e) => setSelectedTown(e.target.value)}
+            aria-label="Filtrar por localidad"
+            className="text-xs sm:text-sm font-medium rounded-xl border border-[#e2e0d7] bg-white px-3 py-2 text-[#2a2a1d] focus:border-[#5A5A40] max-w-[230px] cursor-pointer"
+          >
+            <option value="all">Toda Navarra ({photos.length})</option>
+            <option value="tierra-estella">⭐ Tierra Estella ({townOptions.teCount})</option>
+            {townOptions.items.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.label} ({t.count})
+              </option>
             ))}
-          </div>
-        )}
+          </select>
 
-        {/* Decade quick-filter */}
-        {decades.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-5">
-            <button
-              onClick={() => setDecadeFilter(null)}
-              className={cn("px-3 py-1.5 rounded-full text-xs font-bold border transition-all",
-                decadeFilter === null ? "bg-[#5A5A40] text-white border-[#5A5A40]" : "bg-white text-gray-500 border-[#e8e8e6] hover:border-[#5A5A40]"
-              )}
-            >Todas las épocas</button>
+          <select
+            value={decadeFilter}
+            onChange={(e) => setDecadeFilter(e.target.value)}
+            aria-label="Filtrar por época"
+            className="text-xs sm:text-sm font-medium rounded-xl border border-[#e2e0d7] bg-white px-3 py-2 text-[#2a2a1d] focus:border-[#5A5A40] cursor-pointer"
+          >
+            <option value="all">Todas las épocas</option>
             {decades.map((d) => (
-              <button
-                key={d}
-                onClick={() => setDecadeFilter(decadeFilter === d ? null : d)}
-                className={cn("px-3 py-1.5 rounded-full text-xs font-bold border transition-all",
-                  decadeFilter === d ? "bg-[#5A5A40] text-white border-[#5A5A40]" : "bg-white text-gray-500 border-[#e8e8e6] hover:border-[#5A5A40]"
-                )}
-              >{d}s</button>
+              <option key={d} value={String(d)}>
+                Años {d}s
+              </option>
             ))}
-          </div>
-        )}
+          </select>
 
-        {/* Tag cloud */}
-        {tagCounts.length > 0 && (
-          <div className="mb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Tag className="w-3.5 h-3.5 text-gray-400" />
-              <span className="text-xs font-medium text-gray-400 uppercase tracking-wider">Etiquetas populares</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {topTags.map(([tag, count]) => (
-                <button
-                  key={tag}
-                  onClick={() => setActiveTag(activeTag === tag ? null : tag)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-xs transition-all border",
-                    activeTag === tag
-                      ? "bg-amber-500 text-white border-amber-500 font-bold"
-                      : "bg-amber-50 text-amber-700 border-amber-100 hover:bg-amber-100"
-                  )}
-                >
-                  {formatTag(tag)}
-                  <span className={cn("ml-1 text-[10px]", activeTag === tag ? "text-amber-100" : "text-amber-400")}>
-                    {count}
-                  </span>
-                </button>
-              ))}
-              {tagCounts.length > 20 && (
-                <button
-                  onClick={() => setShowAllTags(!showAllTags)}
-                  className="px-2.5 py-1 rounded-full text-xs text-gray-400 border border-dashed border-gray-300 hover:border-gray-400 flex items-center gap-1"
-                >
-                  {showAllTags ? <><ChevronUp className="w-3 h-3" /> Ver menos</> : <><ChevronDown className="w-3 h-3" /> +{tagCounts.length - 20} más</>}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Discovery Links: El Cronista AI, Mapa, Antes y Después, Efemérides & Hemeroteca */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6 pt-2">
-          <Link
-            to="/mapa"
-            className="flex items-center gap-3.5 p-3.5 bg-gradient-to-r from-amber-50 to-orange-50 hover:from-amber-100/80 hover:to-orange-100/70 border border-amber-200/60 rounded-2xl transition-all group"
+          <select
+            value={collectionFilter}
+            onChange={(e) => setCollectionFilter(e.target.value as CollectionFilter)}
+            aria-label="Filtrar por origen"
+            className="text-xs sm:text-sm font-medium rounded-xl border border-[#e2e0d7] bg-white px-3 py-2 text-[#2a2a1d] focus:border-[#5A5A40] cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-[#5A5A40] text-amber-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <MapPin className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-[#3A3A28] flex items-center gap-1.5">
-                Mapa Histórico
-                <span className="text-[10px] bg-amber-200/60 text-amber-900 px-1.5 py-0.2 rounded font-semibold">449 fotos</span>
-              </div>
-              <p className="text-[11px] text-[#5A5A40] font-serif line-clamp-1 mt-0.5">
-                Explora rincones y calles de Estella sobre el plano
-              </p>
-            </div>
-          </Link>
+            <option value="all">Todos los orígenes</option>
+            <option value="agn">Archivo General de Navarra ({collectionCounts.agn})</option>
+            <option value="estella-fb">Estella · Memoria vecinal ({collectionCounts.estellaFb})</option>
+            <option value="navarra-fb">Navarra · Memoria vecinal ({collectionCounts.navarraFb})</option>
+          </select>
 
-          <Link
-            to="/antes-despues"
-            className="flex items-center gap-3.5 p-3.5 bg-gradient-to-r from-teal-50 to-emerald-50 hover:from-teal-100/80 hover:to-emerald-100/70 border border-teal-200/60 rounded-2xl transition-all group"
+          <button
+            type="button"
+            aria-expanded={showMoreFilters}
+            onClick={() => setShowMoreFilters((v) => !v)}
+            className={cn(
+              "inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium rounded-xl border px-3 py-2 transition-colors cursor-pointer",
+              showMoreFilters || advancedFilterCount > 0
+                ? "bg-[#3f3f2c] text-[#faf9f5] border-[#3f3f2c]"
+                : "bg-white text-[#3f3f2c] border-[#e2e0d7] hover:bg-[#f5f3ea]"
+            )}
           >
-            <div className="w-10 h-10 rounded-xl bg-teal-800 text-teal-200 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <ArrowLeftRight className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-                Antes y Después
-                <span className="text-[10px] bg-teal-100 text-teal-800 px-1.5 py-0.2 rounded font-semibold">Viaje</span>
-              </div>
-              <p className="text-[11px] text-gray-600 font-serif line-clamp-1 mt-0.5">
-                Desliza para ver la evolución del siglo XX
-              </p>
-            </div>
-          </Link>
-
-          <Link
-            to="/efemerides"
-            className="flex items-center gap-3.5 p-3.5 bg-gradient-to-r from-purple-50 to-indigo-50 hover:from-purple-100/70 hover:to-indigo-100/70 border border-purple-200/60 rounded-2xl transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-purple-900 text-purple-200 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <History className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-                Tal Día Como Hoy
-                <span className="text-[10px] bg-purple-100 text-purple-800 px-1.5 py-0.2 rounded font-semibold">Efemérides</span>
-              </div>
-              <p className="text-[11px] text-gray-600 font-serif line-clamp-1 mt-0.5">
-                Qué ocurrió en Estella en esta fecha
-              </p>
-            </div>
-          </Link>
-
-          <Link
-            to="/cronista"
-            className="flex items-center gap-3.5 p-3.5 bg-gradient-to-r from-amber-50 to-amber-100/50 hover:from-amber-100/80 hover:to-amber-200/50 border border-amber-200/60 rounded-2xl transition-all group"
-          >
-            <div className="w-10 h-10 rounded-xl bg-[#5A5A40] text-amber-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-[#3A3A28] flex items-center gap-1.5">
-                El Cronista IA
-                <span className="text-[10px] bg-amber-200/60 text-amber-900 px-1.5 py-0.2 rounded font-semibold">Preguntar</span>
-              </div>
-              <p className="text-[11px] text-[#5A5A40] font-serif line-clamp-1 mt-0.5">
-                Historiador inteligente conectado al archivo
-              </p>
-            </div>
-          </Link>
-        </div>
-
-        {/* Results count + active filters */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between text-sm text-gray-500 pt-1 gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="flex items-center gap-2">
-              <span className={cn("font-bold text-base", isAiMode ? "text-purple-700" : "text-gray-900")}>
-                {hasFilters
-                  ? `${filteredPhotos.length.toLocaleString()} fotografías encontradas`
-                  : totalCount !== null
-                  ? `Mostrando ${filteredPhotos.length.toLocaleString()} de ${totalCount.toLocaleString()} fotografías`
-                  : `${filteredPhotos.length.toLocaleString()} fotografías`}
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Más filtros</span>
+            {advancedFilterCount > 0 && (
+              <span className="bg-amber-300 text-[#2a2a1d] text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+                {advancedFilterCount}
               </span>
-              {!hasFilters && hasMore && (
-                <span className="text-xs text-gray-400 font-normal hidden sm:inline">
-                  (desliza hacia abajo para ver más)
-                </span>
-              )}
+            )}
+            {showMoreFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+
+          <div className="ml-auto flex items-center gap-2 text-xs text-gray-500">
+            <span className="font-semibold text-[#2a2a1d]">
+              {filteredPhotos.length.toLocaleString("es-ES")} {filteredPhotos.length === 1 ? "foto" : "fotos"}
             </span>
             {hasFilters && (
-              <button onClick={clearFilters} className="text-xs text-red-500 hover:text-red-700 flex items-center gap-1 border border-red-200 bg-red-50/50 px-2.5 py-1 rounded-full hover:bg-red-50 transition-all font-medium">
-                <X className="w-3 h-3" /> Limpiar filtros
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-red-700 hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" /> Limpiar
               </button>
             )}
           </div>
-          {activeTag && (
-            <div className="flex items-center gap-1 text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full text-xs font-semibold">
-              <Tag className="w-3 h-3" /> {formatTag(activeTag)}
-            </div>
-          )}
         </div>
-      </div>
 
-      {/* Efemérides: Tal día como hoy (visible en la portada principal) */}
-      {!hasFilters && <EfemeridesCard />}
+        {/* Active Tag/Person Filter Pill */}
+        {activeTagLabel && (
+          <div className="mt-3 flex items-center gap-2 text-xs">
+            <span className="text-gray-500">Etiqueta activa:</span>
+            <button
+              type="button"
+              onClick={() => setActiveTagKey(null)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-semibold border border-amber-200 cursor-pointer"
+            >
+              <Tag className="w-3 h-3" /> {activeTagLabel} <X className="w-3 h-3 ml-0.5" />
+            </button>
+          </div>
+        )}
 
-      <FeaturedContent />
+        {/* Collapsible Secondary Filters (on-demand disclosure) */}
+        {showMoreFilters && (
+          <div className="mt-4 pt-4 border-t border-[#eceae2] space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFilterWithPeople((v) => !v)}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer",
+                  filterWithPeople
+                    ? "bg-purple-100 text-purple-900 border-purple-300"
+                    : "bg-[#f8f7f3] text-gray-700 border-[#e5e3dc] hover:border-purple-300"
+                )}
+              >
+                <Users className="w-3.5 h-3.5 text-purple-600" />
+                <span>Vecinos identificados</span>
+                <span className="text-[10px] opacity-75">({countWithPeople})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterWithLandmark((v) => !v)}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer",
+                  filterWithLandmark
+                    ? "bg-amber-100 text-amber-900 border-amber-300"
+                    : "bg-[#f8f7f3] text-gray-700 border-[#e5e3dc] hover:border-amber-300"
+                )}
+              >
+                <MapPin className="w-3.5 h-3.5 text-amber-700" />
+                <span>Ubicadas en el mapa</span>
+                <span className="text-[10px] opacity-75">({countWithLandmark})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterWithPhotographer((v) => !v)}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors flex items-center gap-1.5 cursor-pointer",
+                  filterWithPhotographer
+                    ? "bg-blue-100 text-blue-900 border-blue-300"
+                    : "bg-[#f8f7f3] text-gray-700 border-[#e5e3dc] hover:border-blue-300"
+                )}
+              >
+                <Camera className="w-3.5 h-3.5 text-blue-600" />
+                <span>Con fotógrafo acreditado</span>
+                <span className="text-[10px] opacity-75">({countWithPhotographer})</span>
+              </button>
+            </div>
 
-      {/* Gallery */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-gray-400 mr-1">Populares:</span>
+              {["Plaza de los Fueros", "Puente de la Cárcel", "San Pedro", "Gigantes", "Tren Vasco-Navarro", "Pamplona", "Viana", "El Puy"].map((sug) => (
+                <button
+                  key={sug}
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm(sug);
+                    setIsAiMode(false);
+                  }}
+                  className="px-2.5 py-1 bg-[#f5f3ea] hover:bg-amber-100 text-[#474736] hover:text-amber-900 rounded-full transition-colors font-medium cursor-pointer"
+                >
+                  {sug}
+                </button>
+              ))}
+            </div>
+
+            {tagCounts.length > 0 && (
+              <div>
+                <div className="flex items-center gap-1.5 mb-2">
+                  <Tag className="w-3.5 h-3.5 text-gray-400" />
+                  <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">
+                    Temáticas ({tagCounts.length})
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {topTags.map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => setActiveTagKey(activeTagKey === t.key ? null : t.key)}
+                      className={cn(
+                        "px-2.5 py-1 rounded-full text-xs transition-colors border cursor-pointer",
+                        activeTagKey === t.key
+                          ? "bg-[#3f3f2c] text-white border-[#3f3f2c] font-semibold"
+                          : "bg-white text-[#474736] border-[#e5e3dc] hover:bg-[#f5f3ea]"
+                      )}
+                    >
+                      {t.label}
+                      <span className={cn("ml-1 text-[10px]", activeTagKey === t.key ? "text-amber-200" : "text-gray-400")}>
+                        {t.count}
+                      </span>
+                    </button>
+                  ))}
+                  {tagCounts.length > 18 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTags((v) => !v)}
+                      className="px-2.5 py-1 rounded-full text-xs text-gray-500 border border-dashed border-gray-300 hover:border-gray-500 cursor-pointer"
+                    >
+                      {showAllTags ? "Ver menos" : `+${tagCounts.length - 18} más`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Gallery (starts immediately above the fold) */}
       {loading || isAiSearching ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6 animate-pulse">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 animate-pulse">
           {[...Array(8)].map((_, i) => (
-            <div key={i} className="bg-white rounded-3xl border border-[#e8e8e6] overflow-hidden shadow-sm">
-              <div className="w-full aspect-[4/3] bg-gray-200" />
-              <div className="p-4 space-y-2">
-                <div className="h-4 bg-gray-200 rounded w-3/4" />
-                <div className="h-3 bg-gray-100 rounded w-1/2" />
+            <div key={i} className="bg-white rounded-2xl border border-[#e6e4dc] overflow-hidden">
+              <div className="w-full aspect-[4/3] bg-[#eae8df]" />
+              <div className="p-3.5 space-y-2">
+                <div className="h-4 bg-[#eae8df] rounded w-3/4" />
+                <div className="h-3 bg-[#f2f0e8] rounded w-1/2" />
               </div>
             </div>
           ))}
         </div>
       ) : filteredPhotos.length === 0 ? (
-        <div className="text-center py-24 bg-white rounded-2xl shadow-sm border border-gray-200">
-          {isAiMode ? <Sparkles className="w-12 h-12 text-purple-200 mx-auto mb-4" /> : <SearchIcon className="w-12 h-12 text-gray-300 mx-auto mb-4" />}
-          <h3 className="text-lg font-medium text-gray-900 mb-1">No se encontraron fotografías</h3>
-          <p className="text-gray-500 mb-4">Intenta con otros términos o elimina los filtros.</p>
+        <div className="text-center py-20 bg-white rounded-3xl border border-[#e5e3dc]">
+          {isAiMode ? <Sparkles className="w-10 h-10 text-purple-300 mx-auto mb-3" /> : <SearchIcon className="w-10 h-10 text-gray-300 mx-auto mb-3" />}
+          <h3 className="text-lg font-serif font-bold text-gray-900 mb-1">No se encontraron fotografías</h3>
+          <p className="text-sm text-gray-500 mb-4">Prueba con otros términos o quita algún filtro.</p>
           {hasFilters && (
-            <button onClick={clearFilters} className="text-amber-600 hover:text-amber-800 font-medium border border-amber-200 px-4 py-2 rounded-full hover:bg-amber-50 transition-all">
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-sm text-[#3f3f2c] font-semibold border border-[#d6d3c7] px-4 py-2 rounded-full hover:bg-[#f5f3ea] cursor-pointer"
+            >
               Limpiar todos los filtros
             </button>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6">
-          {visiblePhotos.map((photo, idx) => (
-            <div
-              key={photo.id}
-              onClick={() => setSelectedIndex(idx)}
-              className="flex flex-col relative group bg-white rounded-3xl shadow-sm border border-[#e8e8e6] overflow-hidden hover:shadow-xl transition-all cursor-pointer hover:-translate-y-1"
-            >
-              <div className="w-full bg-[#EAE8E3] relative overflow-hidden aspect-[4/3] flex items-center justify-center">
-                <img
-                  src={photo.thumbnailUrl || photo.imageUrl}
-                  alt={photo.title || photo.description || "Fotografía de Estella"}
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  loading={idx < 4 ? "eager" : "lazy"}
-                  decoding="async"
-                  // @ts-ignore fetchPriority is standard in modern browsers
-                  fetchPriority={idx < 4 ? "high" : "auto"}
-                />
-                {/* Overlay on hover */}
-                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-all duration-300 pointer-events-none" />
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+            {firstBatch.map((photo, idx) => (
+              <PhotoCard
+                key={photo.id}
+                photo={photo}
+                idx={idx}
+                isFavorite={favorites.has(photo.id)}
+                onOpen={() => handleOpenPhotoAt(idx, photo.id)}
+                onToggleFavorite={toggleFavorite}
+                onSelectTag={(k) => {
+                  setActiveTagKey(k);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              />
+            ))}
+          </div>
 
-                {/* Year badge */}
-                {photo.year && (
-                  <div className="absolute top-3 right-3 bg-black/60 backdrop-blur-sm text-white px-2.5 py-1 rounded-lg text-xs font-bold tracking-wider">
-                    {photo.year}
-                  </div>
-                )}
-                {/* Source badge (Archivo Oficial vs Facebook) */}
-                {photo.archiveReference || photo.collection?.includes("Archivo General de Navarra") ? (
-                  <div className="absolute top-3 left-3 bg-slate-900/85 backdrop-blur-sm text-white px-2 py-0.5 rounded-lg text-[10px] font-bold tracking-wide flex items-center gap-1 shadow-sm">
-                    <span>🏛️ Archivo Oficial</span>
-                  </div>
-                ) : photo.facebookPostUrl || photo.id.startsWith("fb_") || photo.collection?.includes("Facebook") ? (
-                  <div className="absolute top-3 left-3 bg-[#1877F2]/90 backdrop-blur-sm text-white px-2 py-0.5 rounded-lg text-[10px] font-bold tracking-wide flex items-center gap-1 shadow-sm">
-                    <span>👥 Memoria Facebook</span>
-                  </div>
-                ) : photo.quality === "alta" ? (
-                  <div className="absolute top-3 left-3 bg-amber-500/90 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider">
-                    HD
-                  </div>
-                ) : null}
-
-                {/* Favorite button */}
-                <button
-                  onClick={(e) => toggleFavorite(e, photo.id)}
-                  className={cn(
-                    "absolute bottom-3 right-3 p-2 rounded-full backdrop-blur-sm transition-all",
-                    favorites.has(photo.id)
-                      ? "bg-red-500 text-white shadow-lg"
-                      : "bg-black/30 text-white/70 opacity-0 group-hover:opacity-100 hover:bg-red-500 hover:text-white"
-                  )}
-                  title={favorites.has(photo.id) ? "Quitar de favoritos" : "Guardar en favoritos"}
+          {/* Editorial discovery band inserted gracefully after the first 12 photos */}
+          {showEditorialBreak && (
+            <section className="py-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-2">
+                <Link
+                  to="/antes-despues"
+                  className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#f0ede2] hover:bg-[#e7e3d4] border border-[#dfdbc9] transition-colors group"
                 >
-                  <Heart className={cn("w-4 h-4", favorites.has(photo.id) && "fill-current")} />
-                </button>
-              </div>
-
-              <div className="p-4 flex flex-col flex-1 justify-between">
-                <div>
-                  {/* Title or description */}
-                  <p className="text-sm font-medium text-gray-900 line-clamp-2 leading-snug mb-2">
-                    {photo.title || photo.description || "Sin descripción"}
-                  </p>
-
-                  {/* Tags row */}
-                  {photo.tags && photo.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mb-2">
-                      {photo.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          onClick={(e) => { e.stopPropagation(); setActiveTag(tag); }}
-                          className="px-2 py-0.5 bg-amber-50 text-amber-700 text-[10px] font-medium rounded-full border border-amber-100 hover:bg-amber-100 cursor-pointer transition-colors"
-                        >
-                          {formatTag(tag)}
-                        </span>
-                      ))}
-                      {photo.tags.length > 3 && (
-                        <span className="px-2 py-0.5 text-[10px] text-gray-400">+{photo.tags.length - 3}</span>
-                      )}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#3f3f2c] text-amber-200 flex items-center justify-center shrink-0">
+                      <ArrowLeftRight className="w-5 h-5" aria-hidden="true" />
                     </div>
-                  )}
-                </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-serif font-bold text-[#2a2a1d]">Antes y Después</div>
+                      <div className="text-xs text-[#5A5A40] truncate">Comparativas del siglo XX</div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#5A5A40] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </Link>
 
-                {/* Owner */}
-                <p className="text-xs text-gray-400 truncate mt-1">
-                  {photo.owner || photo.facebookAuthor || ""}
-                  {photo.priority === "alta" && (
-                    <span className="ml-1 text-amber-500 font-bold">★</span>
-                  )}
-                </p>
+                <Link
+                  to="/efemerides"
+                  className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#f0ede2] hover:bg-[#e7e3d4] border border-[#dfdbc9] transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#3f3f2c] text-amber-200 flex items-center justify-center shrink-0">
+                      <History className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-serif font-bold text-[#2a2a1d]">Tal día como hoy</div>
+                      <div className="text-xs text-[#5A5A40] truncate">Efemérides y crónicas locales</div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#5A5A40] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </Link>
+
+                <Link
+                  to="/documentos"
+                  className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-[#f0ede2] hover:bg-[#e7e3d4] border border-[#dfdbc9] transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#3f3f2c] text-amber-200 flex items-center justify-center shrink-0">
+                      <ScrollText className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-serif font-bold text-[#2a2a1d]">Documentos históricos</div>
+                      <div className="text-xs text-[#5A5A40] truncate">567 libros, manuscritos y mapas</div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#5A5A40] shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </Link>
               </div>
+
+              <FeaturedContent onOpenPhoto={handleOpenPhotoObj} />
+            </section>
+          )}
+
+          {restBatch.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+              {restBatch.map((photo, idx) => {
+                const realIdx = idx + 12;
+                return (
+                  <PhotoCard
+                    key={photo.id}
+                    photo={photo}
+                    idx={realIdx}
+                    isFavorite={favorites.has(photo.id)}
+                    onOpen={() => handleOpenPhotoAt(realIdx, photo.id)}
+                    onToggleFavorite={toggleFavorite}
+                    onSelectTag={(k) => {
+                      setActiveTagKey(k);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                  />
+                );
+              })}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
-      {/* Sentinel & Load more button */}
+      {/* Infinite Scroll Sentinel */}
       {hasMore && (
         <div ref={sentinelCallback} className="flex flex-col items-center justify-center py-10 gap-3">
-          <div className="flex items-center gap-2 text-sm text-gray-500 font-medium">
+          <div className="flex items-center gap-2 text-xs text-gray-500 font-medium">
             <Loader2 className="w-4 h-4 animate-spin text-[#5A5A40]" />
-            <span>Mostrando {visiblePhotos.length} de {filteredPhotos.length} fotografías</span>
+            <span>
+              Mostrando {visiblePhotos.length.toLocaleString("es-ES")} de {filteredPhotos.length.toLocaleString("es-ES")} fotografías
+            </span>
           </div>
           <button
+            type="button"
             onClick={loadMore}
-            className="px-6 py-2.5 bg-white border border-[#e8e8e6] hover:bg-gray-50 hover:border-[#5A5A40] rounded-full text-xs font-bold text-gray-700 shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-2"
+            className="px-5 py-2 bg-white border border-[#e2e0d7] hover:bg-[#f5f3ea] hover:border-[#5A5A40] rounded-full text-xs font-semibold text-[#3f3f2c] shadow-xs transition-colors cursor-pointer"
           >
-            Cargar más fotografías ({filteredPhotos.length - visiblePhotos.length} restantes)
+            Cargar más ({(filteredPhotos.length - visiblePhotos.length).toLocaleString("es-ES")} restantes)
           </button>
         </div>
       )}
 
       {!hasMore && filteredPhotos.length > 0 && (
-        <div className="text-center py-12 text-sm text-gray-400 border-t border-gray-100 mt-8">
-          <p className="font-serif italic text-base text-[#5A5A40] mb-1">Has llegado al final del archivo</p>
-          <p className="text-xs">Mostrando las {filteredPhotos.length.toLocaleString()} fotografías históricas disponibles.</p>
+        <div className="text-center py-10 text-sm text-gray-400 border-t border-[#e5e3dc] mt-6">
+          <p className="font-serif italic text-base text-[#5A5A40]">Has llegado al final del archivo</p>
+          <p className="text-xs mt-0.5">
+            {filteredPhotos.length.toLocaleString("es-ES")} fotografías mostradas.
+          </p>
         </div>
       )}
 
@@ -962,12 +1056,24 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
           photo={selectedPhoto}
           photos={filteredPhotos}
           currentIndex={selectedIndex!}
-          onNavigate={(newIndex) => setSelectedIndex(newIndex)}
+          onNavigate={(newIndex) => {
+            const p = filteredPhotos[newIndex];
+            if (p) handleOpenPhotoAt(newIndex, p.id);
+          }}
           user={user}
           userRole={userRole}
           onClose={handleCloseModal}
           isFavorite={favorites.has(selectedPhoto.id)}
           onToggleFavorite={(id) => toggleFavorite({ stopPropagation: () => {} } as any, id)}
+          onSelectTag={(tag) => {
+            setActiveTagKey(normalizeTagKey(tag));
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onSelectPerson={(person) => {
+            setIsAiMode(false);
+            setSearchTerm(person);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
         />
       )}
     </div>

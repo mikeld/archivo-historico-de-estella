@@ -4,8 +4,9 @@ import {
   X, AlertCircle, Edit3, UserPlus, CheckCircle2, Loader2, Calendar,
   User as UserIcon, Wand2, Link as LinkIcon, ZoomIn, ZoomOut, Heart,
   Save, MapPin, Camera, FolderOpen, Scale, FileBox, ChevronLeft, ChevronRight, Newspaper,
-  Copy, Check, Share2, Download,
+  Copy, Check, Download, Users, ExternalLink, Compass,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { doc, setDoc, updateDoc, getDoc, collection, query, where, onSnapshot } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
@@ -34,6 +35,25 @@ const FUENTE_LABELS: Record<string, string> = {
 };
 const fuenteLabel = (f: string) => FUENTE_LABELS[f] || f;
 
+const isKnownValue = (v?: string | null): v is string => {
+  if (!v) return false;
+  const clean = v.trim().toLowerCase();
+  return clean.length > 0 && !["desconocido", "desconocida", "sin autor", "anonimo", "anónimo", "unknown"].includes(clean);
+};
+
+const formatDisplayTag = (tag: string): string => {
+  if (!tag) return "";
+  const lower = tag.toLowerCase().trim();
+  if (lower.startsWith("anos_") || lower.startsWith("ano_")) {
+    return `Años ${lower.replace(/^(anos_|ano_)/, "")}`;
+  }
+  if (lower === "blanco_y_negro" || lower === "byn" || lower === "b_y_n") return "Blanco y negro";
+  if (lower === "color_antiguo") return "Color antiguo";
+  if (lower === "estella_lizarra" || lower === "estella-lizarra") return "Estella-Lizarra";
+  const clean = tag.replace(/[_-]+/g, " ");
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+};
+
 interface PhotoDetailModalProps {
   photo: Photo;
   photos?: Photo[];          // full list for prev/next navigation
@@ -44,6 +64,8 @@ interface PhotoDetailModalProps {
   onClose: () => void;
   isFavorite?: boolean;
   onToggleFavorite?: (id: string) => void;
+  onSelectTag?: (tag: string) => void;
+  onSelectPerson?: (person: string) => void;
 }
 
 export function PhotoDetailModal({
@@ -56,6 +78,8 @@ export function PhotoDetailModal({
   onClose,
   isFavorite: isFavoriteProp,
   onToggleFavorite,
+  onSelectTag,
+  onSelectPerson,
 }: PhotoDetailModalProps) {
   const [activeTab, setActiveTab] = useState<"info" | "curiosities" | "suggest" | "claim" | "quick_edit">("info");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -337,44 +361,47 @@ export function PhotoDetailModal({
 
             <div className="p-5">
               {/* WhatsApp Share, Direct Link & Download */}
-              <div className="flex items-center gap-1.5 mb-5 p-2 bg-[#f0f8f2] border border-[#cde8d5] rounded-2xl">
+              <div className="flex flex-wrap items-center gap-1.5 mb-5 p-2 bg-[#f3f6f2] border border-[#dce6da] rounded-2xl">
                 <button
+                  type="button"
                   onClick={handleShareWhatsApp}
-                  className="flex-1 bg-[#25D366] hover:bg-[#20ba5a] text-white py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer truncate"
+                  className="bg-[#25D366] hover:bg-[#1fa855] text-white py-2 px-3.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
                   title="Compartir en WhatsApp"
                 >
                   <WhatsAppIcon className="w-4 h-4 fill-white shrink-0" />
-                  <span className="truncate">WhatsApp</span>
+                  <span>WhatsApp</span>
                 </button>
                 <button
+                  type="button"
                   onClick={handleCopyLink}
-                  className="bg-white hover:bg-gray-100 text-gray-700 py-2 px-3 rounded-xl font-medium text-xs flex items-center justify-center gap-1 border border-gray-200 transition-all active:scale-95 shrink-0 cursor-pointer"
+                  className="flex-1 bg-white hover:bg-gray-100 text-gray-700 py-2 px-3 rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 border border-gray-200 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                   title="Copiar enlace directo"
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-green-600" />
+                      <Check className="w-3.5 h-3.5 text-green-600 shrink-0" />
                       <span className="text-green-700 font-bold">¡Copiado!</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5 text-gray-500" />
-                      <span className="hidden sm:inline">Copiar enlace</span>
+                      <Copy className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+                      <span>Copiar enlace</span>
                     </>
                   )}
                 </button>
                 <button
+                  type="button"
                   onClick={handleDownloadPhoto}
                   disabled={downloading}
-                  className="bg-white hover:bg-gray-100 text-gray-700 py-2 px-3 rounded-xl font-medium text-xs flex items-center justify-center gap-1 border border-gray-200 transition-all active:scale-95 shrink-0 cursor-pointer"
+                  className="bg-white hover:bg-gray-100 text-gray-700 py-2 px-3 rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 border border-gray-200 transition-all active:scale-95 shrink-0 cursor-pointer whitespace-nowrap"
                   title="Descargar fotografía en alta calidad"
                 >
                   {downloading ? (
-                    <Loader2 className="w-3.5 h-3.5 text-gray-500 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 text-gray-500 animate-spin shrink-0" />
                   ) : (
-                    <Download className="w-3.5 h-3.5 text-gray-500" />
+                    <Download className="w-3.5 h-3.5 text-gray-500 shrink-0" />
                   )}
-                  <span className="hidden sm:inline">Descargar</span>
+                  <span>Descargar</span>
                 </button>
               </div>
 
@@ -426,39 +453,26 @@ export function PhotoDetailModal({
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
                         <h3 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">
-                          {photo.aiAnalysis ? "Relato / Testimonio" : "Descripción"}
+                          {photo.aiAnalysis ? "Descripción histórica" : "Descripción"}
                         </h3>
-                        {photo.facebookAuthor && (
+                        {isKnownValue(photo.facebookAuthor) && (
                           <span className="text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200/60 px-2 py-0.5 rounded-full">
-                            Por {photo.facebookAuthor}
+                            Aportada por {photo.facebookAuthor}
                           </span>
                         )}
                       </div>
-                      <div className="bg-[#fcfbf7] border border-[#e8e6df] rounded-xl p-3.5 shadow-sm">
-                        <p className="text-gray-800 text-sm leading-relaxed whitespace-pre-line italic">
-                          "{photo.description}"
+                      <div className="bg-[#faf8f2] border border-[#e8e4d8] rounded-xl p-3.5">
+                        <p className="text-gray-800 text-sm leading-relaxed whitespace-pre-line">
+                          {photo.description}
                         </p>
-                        {photo.facebookPostUrl && (
-                          <div className="mt-2.5 pt-2 border-t border-amber-100 flex items-center justify-between text-[11px] text-gray-500">
-                            <span>Testimonio recuperado del grupo de Facebook</span>
-                            <a
-                              href={photo.facebookPostUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-amber-800 hover:text-amber-900 font-medium hover:underline inline-flex items-center gap-1"
-                            >
-                              Ver publicación original ↗
-                            </a>
-                          </div>
-                        )}
                       </div>
 
-                      {photo.aiAnalysis && (
-                        <div className="mt-3">
+                      {photo.aiAnalysis && photo.aiAnalysis.trim() !== photo.description.trim() && (
+                        <div className="mt-2.5">
                           <button
                             type="button"
                             onClick={() => setShowAiAnalysis(!showAiAnalysis)}
-                            className="text-[11px] text-gray-500 hover:text-gray-800 flex items-center gap-1.5 transition-colors"
+                            className="text-[11px] text-gray-500 hover:text-gray-800 flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <Wand2 className="w-3.5 h-3.5 text-gray-400" />
                             <span>{showAiAnalysis ? "Ocultar análisis visual técnico" : "Ver análisis visual técnico de archivo"}</span>
@@ -466,7 +480,6 @@ export function PhotoDetailModal({
                           </button>
                           {showAiAnalysis && (
                             <div className="mt-2 bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-gray-600 leading-relaxed">
-                              <p className="font-semibold text-gray-700 mb-1">Análisis visual técnico (IA):</p>
                               <p>{photo.aiAnalysis}</p>
                             </div>
                           )}
@@ -475,74 +488,127 @@ export function PhotoDetailModal({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-3">
-                    {photo.year && (
-                      <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                        <div className="flex items-center gap-1.5 text-gray-400 mb-1"><Calendar className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Año</span></div>
-                        <p className="font-bold text-gray-900">{photo.year}</p>
+                  {/* Identified People (clickable to search) */}
+                  {photo.people && photo.people.length > 0 && (
+                    <div>
+                      <h3 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5" /> Personas identificadas
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {photo.people.map((person) => (
+                          <button
+                            key={person}
+                            type="button"
+                            onClick={() => {
+                              if (onSelectPerson) {
+                                onSelectPerson(person);
+                                onClose();
+                              }
+                            }}
+                            className={cn(
+                              "px-2.5 py-1 rounded-full text-xs font-medium border bg-[#f2f0fa] text-[#4c3a7a] border-[#ded8f0] transition-colors",
+                              onSelectPerson && "hover:bg-[#e7e2f6] cursor-pointer"
+                            )}
+                          >
+                            {person}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {(photo.year || photo.decade) && (
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2]">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><Calendar className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Época</span></div>
+                        <p className="font-bold text-gray-900 text-sm">{photo.year || photo.decade}</p>
+                      </div>
+                    )}
+                    {(photo.town || photo.merindad) && (
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2]">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><Compass className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Municipio</span></div>
+                        <p className="font-bold text-gray-900 truncate text-sm" title={photo.town || photo.merindad}>
+                          {photo.town || photo.merindad}
+                        </p>
                       </div>
                     )}
                     {photo.location && (
-                      <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                        <div className="flex items-center gap-1.5 text-gray-400 mb-1"><MapPin className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Lugar</span></div>
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2]">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><MapPin className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Lugar</span></div>
                         <p className="font-bold text-gray-900 truncate text-sm" title={photo.location}>{photo.location}</p>
                       </div>
                     )}
-                    {photo.photographer && (
-                      <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                        <div className="flex items-center gap-1.5 text-gray-400 mb-1"><Camera className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Fotógrafo</span></div>
+                    {isKnownValue(photo.photographer) && (
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2]">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><Camera className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Fotógrafo</span></div>
                         <p className="font-bold text-gray-900 truncate text-sm" title={photo.photographer}>{photo.photographer}</p>
                       </div>
                     )}
-                    <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                      <div className="flex items-center gap-1.5 text-gray-400 mb-1"><UserIcon className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Propiedad</span></div>
-                      <p className="font-bold text-gray-900 truncate text-sm" title={photo.owner}>{photo.owner}</p>
-                    </div>
+                    {isKnownValue(photo.owner) && (
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2]">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><UserIcon className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Propiedad / Fondo</span></div>
+                        <p className="font-bold text-gray-900 truncate text-sm" title={photo.owner}>{photo.owner}</p>
+                      </div>
+                    )}
                     {photo.collection && (
-                      <div className="bg-gray-50 p-3 rounded-xl border border-gray-100 col-span-2">
-                        <div className="flex items-center gap-1.5 text-gray-400 mb-1"><FolderOpen className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Colección</span></div>
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2] col-span-2">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><FolderOpen className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Colección</span></div>
                         <p className="font-bold text-gray-900 text-sm">{photo.collection}</p>
                       </div>
                     )}
+
+                    {/* Map deep-link */}
+                    {(photo.landmarkId || photo.townSlug) && (
+                      <Link
+                        to={photo.landmarkId ? `/mapa?landmark=${encodeURIComponent(photo.landmarkId)}` : `/mapa?town=${encodeURIComponent(photo.townSlug || "")}`}
+                        onClick={onClose}
+                        className="col-span-2 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-amber-50/70 hover:bg-amber-100/80 border border-amber-200/70 text-amber-900 text-xs font-semibold transition-colors"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-amber-700" />
+                          Ver ubicación en el Mapa Histórico
+                        </span>
+                        <span>→</span>
+                      </Link>
+                    )}
+
+                    {/* Source Attribution */}
                     {photo.facebookPostUrl ? (
-                      <div className="bg-blue-50/80 p-3 rounded-xl border border-blue-200 col-span-2 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="text-blue-700 font-bold text-xs flex items-center gap-1.5">
-                            <span>👥</span> Memoria comunitaria de Facebook ({photo.collection || "Grupo vecinal"})
-                          </span>
-                        </div>
+                      <div className="bg-[#f4f6f9] p-3 rounded-xl border border-[#dfe5ee] col-span-2 flex items-center justify-between gap-2">
+                        <span className="text-slate-700 font-medium text-xs truncate">
+                          Memoria comunitaria · {photo.collection || "Grupo vecinal"}
+                        </span>
                         <a
                           href={photo.facebookPostUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-xs font-semibold text-blue-700 hover:text-blue-900 underline flex items-center gap-1 shrink-0"
+                          className="text-xs font-semibold text-blue-700 hover:text-blue-900 hover:underline flex items-center gap-1 shrink-0 whitespace-nowrap"
                         >
-                          Ver en Facebook ↗
+                          <span>Publicación</span>
+                          <ExternalLink className="w-3 h-3" />
                         </a>
                       </div>
                     ) : (photo.archiveReference || photo.collection?.includes("Archivo General de Navarra")) ? (
-                      <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 col-span-2 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="text-slate-800 font-bold text-xs flex items-center gap-1.5">
-                            <span>🏛️</span> Fototeca del Archivo General de Navarra (AGN)
-                          </span>
-                        </div>
+                      <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 col-span-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-slate-800 font-semibold text-xs">
+                          Archivo General de Navarra (AGN)
+                        </span>
                         {photo.archiveReference && (
-                          <span className="text-[11px] font-mono text-slate-600 bg-slate-200/60 px-2 py-0.5 rounded">
+                          <span className="text-[11px] font-mono text-slate-600 bg-slate-200/70 px-2 py-0.5 rounded">
                             {photo.archiveReference}
                           </span>
                         )}
                       </div>
                     ) : null}
                     {photo.source && (
-                      <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                        <div className="flex items-center gap-1.5 text-gray-400 mb-1"><LinkIcon className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Origen</span></div>
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2]">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><LinkIcon className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Origen</span></div>
                         <p className="font-bold text-gray-900 truncate text-sm">{photo.source}</p>
                       </div>
                     )}
                     {photo.license && (
-                      <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                        <div className="flex items-center gap-1.5 text-gray-400 mb-1"><Scale className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Licencia</span></div>
+                      <div className="bg-[#f8f7f3] p-3 rounded-xl border border-[#eceae2]">
+                        <div className="flex items-center gap-1.5 text-gray-400 mb-0.5"><Scale className="w-3.5 h-3.5" /><span className="text-[10px] font-bold uppercase">Licencia</span></div>
                         <p className="font-bold text-gray-900 truncate text-sm">{photo.license}</p>
                       </div>
                     )}
@@ -553,7 +619,22 @@ export function PhotoDetailModal({
                       <h3 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Etiquetas</h3>
                       <div className="flex flex-wrap gap-1.5">
                         {photo.tags.map((t) => (
-                          <span key={t} className="px-2.5 py-1 bg-amber-50 text-amber-800 text-xs font-medium rounded-full border border-amber-100">{t}</span>
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => {
+                              if (onSelectTag) {
+                                onSelectTag(t);
+                                onClose();
+                              }
+                            }}
+                            className={cn(
+                              "px-2.5 py-1 bg-[#f5f3ea] text-[#5A5A40] text-xs font-medium rounded-full border border-[#e5e2d5] transition-colors",
+                              onSelectTag && "hover:bg-[#eae6d6] cursor-pointer"
+                            )}
+                          >
+                            {formatDisplayTag(t)}
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -589,16 +670,6 @@ export function PhotoDetailModal({
                         })}
                       </div>
                       <p className="text-[10px] text-gray-300 mt-2">Documentación relacionada del corpus de Estella, encontrada automáticamente.</p>
-                    </div>
-                  )}
-
-                  {/* Facebook source link */}
-                  {photo.facebookPostUrl && (
-                    <div className="pt-3 border-t border-gray-100">
-                      <a href={photo.facebookPostUrl} target="_blank" rel="noopener noreferrer"
-                        className="text-xs text-blue-500 hover:text-blue-700 flex items-center gap-1">
-                        <LinkIcon className="w-3 h-3" /> Ver publicación original en Facebook
-                      </a>
                     </div>
                   )}
 
