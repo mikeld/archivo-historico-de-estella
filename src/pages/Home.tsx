@@ -1074,6 +1074,13 @@ export function Home({ user, userRole }: { user: User | null; userRole?: string 
             setSearchTerm(person);
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
+          onPhotoUpdated={(updated) => {
+            setPhotos((prev) =>
+              updated.hidden
+                ? prev.filter((p) => p.id !== updated.id)
+                : prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+            );
+          }}
         />
       )}
     </div>

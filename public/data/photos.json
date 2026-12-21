@@ -20219,16 +20219,17 @@
   },
   {
     "id": "fb_2217786961759812_0",
-    "title": "Monasterio de Irache con dos figuras caminando",
-    "description": "La imagen muestra una vista del Monasterio de Irache, ubicado cerca de Estella-Lizarra. En primer plano, se observan dos figuras vestidas con ropas oscuras, posiblemente monjes o peregrinos, caminando por un sendero de tierra y piedras. El terreno es irregular y cubierto de vegetación. Al fondo, se alza el complejo del monasterio, con varios edificios de piedra de diferentes alturas y estilos arquitectónicos, incluyendo una cúpula y ventanas en arco. Hay árboles dispersos por el paisaje, algunos con ramas desnudas, sugiriendo una estación fría o de transición. A la derecha, se distingue una cruz de piedra. La fotografía tiene un aspecto antiguo y está coloreada a mano.",
+    "title": "Basílica de Nuestra Señora del Puy con dos figuras caminando",
+    "description": "Vista histórica coloreada a mano de la Basílica de Nuestra Señora del Puy en Estella-Lizarra. En primer plano, dos figuras caminan por un sendero de tierra y piedras junto a una cruz de piedra, con la basílica alzándose en lo alto de la colina al fondo.",
     "year": null,
     "owner": "desconocido",
     "photographer": "",
-    "location": "Monasterio de Irache",
+    "location": "Basílica del Puy",
     "collection": "Facebook - Fotos Antiguas de Estella",
     "tags": [
-      "monasterio",
-      "irache",
+      "basilica del puy",
+      "el puy",
+      "estella-lizarra",
       "edificio religioso",
       "paisaje",
       "figuras",
@@ -20237,46 +20238,16 @@
     ],
     "quality": "normal",
     "priority": "normal",
-    "relatedArticles": [
-      {
-        "score": 70,
-        "fuente": "Radio Estella COPE",
-        "fecha": "2020",
-        "titulo": "El Monasterio de Irache  decorado ya para el rodaje de la serie El Internado",
-        "url": "https://radioestella.com/inicio/uncategorized/el-monasterio-de-irache-en-ayegui-decorado-para-el-rodaje-de-la-serie-el-internado/"
-      },
-      {
-        "titulo": "El Monasterio de Irache muestra el sábado, día 18, los trabajos arqueológicos",
-        "fuente": "Radio Estella COPE",
-        "score": 66,
-        "url": "https://radioestella.com/inicio/uncategorized/los-trabajos-arqueologicos-en-el-monasterio-de-irache-se-muestran-el-sabado-18/",
-        "fecha": "2020"
-      },
-      {
-        "titulo": "Historiaantiguairibarren — p.44",
-        "score": 66,
-        "fuente": "documentos"
-      },
-      {
-        "fecha": "2017",
-        "score": 66,
-        "url": "https://radioestella.com/inicio/uncategorized/visita-teatralizada-para-el-sabado-y-concierto-el-domingo-en-el-monasterio-de-irache/",
-        "fuente": "Radio Estella COPE",
-        "titulo": "El Monasterio de Irache acoge este fin de semana una visita teatralizada y un concierto de una coral de Orense"
-      },
-      {
-        "score": 65,
-        "fuente": "documentos",
-        "titulo": "Satrusteguiparte4 — p.9"
-      }
-    ],
+    "relatedArticles": [],
     "facebookPostUrl": "https://www.facebook.com/photo/?fbid=2217786961759812",
     "facebookAuthor": "desconocido",
     "imageUrl": "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/ayegui/photos/fb_2217786961759812_0.webp",
     "thumbnailUrl": "https://pub-bcb74c316f9a4ea699f7d0ac7a064336.r2.dev/ayegui/thumbs/fb_2217786961759812_0.webp",
     "createdAt": 1780924844543,
-    "town": "Ayegui",
-    "merindad": "Estella"
+    "town": "Estella-Lizarra",
+    "merindad": "Estella",
+    "townSlug": "estella-lizarra",
+    "landmarkId": "puy"
   },
   {
     "id": "fb_2217787328426442_0",

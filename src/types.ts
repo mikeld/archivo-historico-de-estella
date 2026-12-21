@@ -108,6 +108,8 @@ export interface Photo {
   coordinates?: [number, number];     // Coordenadas geográficas [lat, lng]
   verifiedLocation?: boolean;         // Indicador de ubicación verificada sin duda
   archiveReference?: string;          // Código oficial de archivo (ej. ES/NA/AGN/...)
+  hidden?: boolean;                   // Oculta del archivo público mediante override admin
+  updatedBy?: string;                 // Último editor que corrigió la ficha
 }
 
 export type SuggestionType =

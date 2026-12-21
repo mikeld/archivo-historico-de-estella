@@ -10,6 +10,7 @@ import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { doc, setDoc, updateDoc, getDoc, collection, query, where, onSnapshot } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "../lib/firebase";
+import { savePhotoOverride } from "../lib/dataService";
 import { User } from "firebase/auth";
 import { useForm } from "react-hook-form";
 import { cn } from "../lib/utils";
@@ -54,6 +55,31 @@ const formatDisplayTag = (tag: string): string => {
   return clean.charAt(0).toUpperCase() + clean.slice(1);
 };
 
+const LANDMARK_OPTIONS: { id: string; label: string }[] = [
+  { id: "fueros", label: "Plaza de los Fueros" },
+  { id: "san_pedro", label: "Iglesia de San Pedro de la Rúa" },
+  { id: "puy", label: "Basílica de Nuestra Señora del Puy" },
+  { id: "trenico", label: "Antigua Estación del Trenico" },
+  { id: "llanos_ega", label: "Río Ega y Paseo de Los Llanos" },
+  { id: "calle_mayor", label: "Calle Mayor y la Rúa" },
+  { id: "reyes_navarra", label: "Palacio de los Reyes de Navarra" },
+  { id: "santiago", label: "Plaza de Santiago" },
+  { id: "toros", label: "Plaza de Toros" },
+  { id: "san_miguel", label: "Iglesia de San Miguel" },
+  { id: "puente_carcel", label: "Puente de la Cárcel (Picudo)" },
+  { id: "sepulcro", label: "Iglesia del Santo Sepulcro" },
+  { id: "inmaculada", label: "Paseo de la Inmaculada" },
+  { id: "irache", label: "Monasterio de Irache" },
+];
+
+const slugifyTown = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
 interface PhotoDetailModalProps {
   photo: Photo;
   photos?: Photo[];          // full list for prev/next navigation
@@ -66,6 +92,7 @@ interface PhotoDetailModalProps {
   onToggleFavorite?: (id: string) => void;
   onSelectTag?: (tag: string) => void;
   onSelectPerson?: (person: string) => void;
+  onPhotoUpdated?: (updated: Photo) => void;
 }
 
 export function PhotoDetailModal({
@@ -80,6 +107,7 @@ export function PhotoDetailModal({
   onToggleFavorite,
   onSelectTag,
   onSelectPerson,
+  onPhotoUpdated,
 }: PhotoDetailModalProps) {
   const [activeTab, setActiveTab] = useState<"info" | "curiosities" | "suggest" | "claim" | "quick_edit">("info");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -92,7 +120,25 @@ export function PhotoDetailModal({
   const [downloading, setDownloading] = useState(false);
   const [showAiAnalysis, setShowAiAnalysis] = useState(false);
 
-  const isAdmin = userRole === "admin" || user?.email === "mikeldiaz0@gmail.com" || user?.email === "estellaescapecity@gmail.com";
+  // Admin/editor live override form state
+  const [editTitle, setEditTitle] = useState(photo.title || "");
+  const [editDescription, setEditDescription] = useState(photo.description || "");
+  const [editTown, setEditTown] = useState(photo.town || "");
+  const [editLocation, setEditLocation] = useState(photo.location || "");
+  const [editLandmarkId, setEditLandmarkId] = useState(photo.landmarkId || "");
+  const [editYear, setEditYear] = useState(photo.year ? String(photo.year) : "");
+  const [editPhotographer, setEditPhotographer] = useState(photo.photographer || "");
+  const [editTags, setEditTags] = useState<string[]>(photo.tags || []);
+  const [tagInput, setTagInput] = useState("");
+  const [editPeople, setEditPeople] = useState<string[]>(photo.people || []);
+  const [personInput, setPersonInput] = useState("");
+  const [editHidden, setEditHidden] = useState(Boolean(photo.hidden));
+
+  const isAdmin =
+    userRole === "admin" ||
+    userRole === "editor" ||
+    user?.email === "mikeldiaz0@gmail.com" ||
+    user?.email === "estellaescapecity@gmail.com";
   const isFavorite = isFavoriteProp ?? isFavoriteLocal;
   const canNavigate = photos.length > 1 && !!onNavigate;
   const hasPrev = canNavigate && currentIndex > 0;
@@ -125,12 +171,24 @@ export function PhotoDetailModal({
     return unsub;
   }, [photo.id]);
 
-  // Reset tab when photo changes
+  // Reset tab and editor state when photo changes
   useEffect(() => {
     setActiveTab("info");
     setSuccess(null);
     setError(null);
     setShowAiAnalysis(false);
+    setEditTitle(photo.title || "");
+    setEditDescription(photo.description || "");
+    setEditTown(photo.town || "");
+    setEditLocation(photo.location || "");
+    setEditLandmarkId(photo.landmarkId || "");
+    setEditYear(photo.year ? String(photo.year) : "");
+    setEditPhotographer(photo.photographer || "");
+    setEditTags(photo.tags || []);
+    setTagInput("");
+    setEditPeople(photo.people || []);
+    setPersonInput("");
+    setEditHidden(Boolean(photo.hidden));
   }, [photo.id]);
 
   // Keyboard navigation
@@ -192,19 +250,112 @@ export function PhotoDetailModal({
     } finally { setIsSubmitting(false); }
   };
 
-  const handleQuickEdit = async (data: any) => {
+  const addTagsFromInput = useCallback(() => {
+    const raw = tagInput.trim();
+    if (!raw) return;
+    const incoming = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setEditTags((prev) => {
+      const next = [...prev];
+      const lowerSet = new Set(prev.map((t) => t.toLowerCase()));
+      for (const t of incoming) {
+        if (!lowerSet.has(t.toLowerCase()) && next.length < 30) {
+          next.push(t);
+          lowerSet.add(t.toLowerCase());
+        }
+      }
+      return next;
+    });
+    setTagInput("");
+  }, [tagInput]);
+
+  const addPeopleFromInput = useCallback(() => {
+    const raw = personInput.trim();
+    if (!raw) return;
+    const incoming = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setEditPeople((prev) => {
+      const next = [...prev];
+      const lowerSet = new Set(prev.map((p) => p.toLowerCase()));
+      for (const p of incoming) {
+        if (!lowerSet.has(p.toLowerCase()) && next.length < 30) {
+          next.push(p);
+          lowerSet.add(p.toLowerCase());
+        }
+      }
+      return next;
+    });
+    setPersonInput("");
+  }, [personInput]);
+
+  const handleQuickEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!isAdmin) return;
-    setIsSubmitting(true); setError(null); setSuccess(null);
+    setIsSubmitting(true);
+    setError(null);
+    setSuccess(null);
     try {
-      await updateDoc(doc(db, "photos", photo.id), {
-        description: data.description,
-        year: data.year ? Number(data.year) : null,
-        owner: data.owner,
-      });
-      setSuccess("Cambios guardados.");
-      setTimeout(() => setSuccess(null), 3000);
-    } catch { setError("Error al guardar."); }
-    finally { setIsSubmitting(false); }
+      // Include any pending typed tag/person before saving
+      const finalTags = [...editTags];
+      if (tagInput.trim()) {
+        for (const t of tagInput.split(",").map((s) => s.trim()).filter(Boolean)) {
+          if (!finalTags.some((x) => x.toLowerCase() === t.toLowerCase()) && finalTags.length < 30) {
+            finalTags.push(t);
+          }
+        }
+      }
+      const finalPeople = [...editPeople];
+      if (personInput.trim()) {
+        for (const p of personInput.split(",").map((s) => s.trim()).filter(Boolean)) {
+          if (!finalPeople.some((x) => x.toLowerCase() === p.toLowerCase()) && finalPeople.length < 30) {
+            finalPeople.push(p);
+          }
+        }
+      }
+
+      const parsedYear = editYear.trim() ? Number(editYear.trim()) : null;
+      const validYear = parsedYear && !Number.isNaN(parsedYear) && parsedYear >= 1800 && parsedYear <= 2100 ? parsedYear : null;
+      const decade = validYear ? `${Math.floor(validYear / 10) * 10}s` : null;
+      const cleanTown = editTown.trim();
+
+      const patch: Partial<Photo> = {
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        town: cleanTown,
+        townSlug: cleanTown ? slugifyTown(cleanTown) : "",
+        location: editLocation.trim(),
+        landmarkId: editLandmarkId ? editLandmarkId : (null as any),
+        year: validYear as any,
+        decade: decade as any,
+        photographer: editPhotographer.trim(),
+        tags: finalTags,
+        people: finalPeople,
+        hidden: editHidden,
+      };
+
+      const saved = await savePhotoOverride(photo.id, patch, user?.displayName || "Editor del archivo");
+      const merged: Photo = saved || { ...photo, ...patch };
+      onPhotoUpdated?.(merged);
+      setTagInput("");
+      setPersonInput("");
+
+      if (editHidden) {
+        onClose();
+        return;
+      }
+      setSuccess("Cambios guardados y visibles al instante en el archivo.");
+      setActiveTab("info");
+      setTimeout(() => setSuccess(null), 4000);
+    } catch (err: any) {
+      console.error("Error guardando corrección:", err);
+      setError(`No se pudieron guardar los cambios (${err?.code || err?.message || "error"}). Comprueba que tienes sesión admin iniciada.`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleCopyLink = useCallback(() => {
@@ -354,9 +505,27 @@ export function PhotoDetailModal({
                 </h2>
                 {photo.year && <span className="text-sm text-gray-400">{photo.year}</span>}
               </div>
-              <button onClick={onClose} className="text-gray-400 hover:text-gray-600 hidden md:block shrink-0 bg-gray-50 p-2 rounded-full transition-colors">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(activeTab === "quick_edit" ? "info" : "quick_edit")}
+                    className={cn(
+                      "px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 border transition-colors cursor-pointer",
+                      activeTab === "quick_edit"
+                        ? "bg-[#3f3f2c] text-white border-[#3f3f2c]"
+                        : "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100"
+                    )}
+                    title="Editar título, lugar, mapa y etiquetas"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Editar</span>
+                  </button>
+                )}
+                <button onClick={onClose} className="text-gray-400 hover:text-gray-600 hidden md:block shrink-0 bg-gray-50 p-2 rounded-full transition-colors cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="p-5">
@@ -429,8 +598,8 @@ export function PhotoDetailModal({
                   </>
                 )}
                 {isAdmin && (
-                  <button onClick={() => setActiveTab("quick_edit")} className={cn("flex-1 py-1.5 rounded-lg font-medium transition-colors", activeTab === "quick_edit" ? "bg-red-50 text-red-700 shadow-sm" : "text-red-400 hover:text-red-600")}>
-                    Admin
+                  <button onClick={() => setActiveTab("quick_edit")} className={cn("flex-1 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer", activeTab === "quick_edit" ? "bg-[#3f3f2c] text-white shadow-sm" : "text-amber-800 hover:bg-amber-50")}>
+                    Editar
                   </button>
                 )}
               </div>
@@ -792,30 +961,220 @@ export function PhotoDetailModal({
                 </form>
               )}
 
-              {/* QUICK EDIT (Admin) */}
+              {/* QUICK EDIT (Admin / Editor — live Firestore photo_overrides) */}
               {activeTab === "quick_edit" && isAdmin && (
-                <form onSubmit={handleSubmit(handleQuickEdit)} className="space-y-4">
-                  <div className="bg-red-50 text-red-700 p-3 rounded-xl text-sm"><strong>Admin:</strong> Los cambios se guardan sin revisión.</div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Descripción</label>
-                    <textarea {...register("description")} rows={4}
-                      className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-red-400 text-sm resize-none" />
+                <form onSubmit={handleQuickEdit} className="space-y-3.5">
+                  <div className="bg-[#f5f3ea] border border-[#e3e0d2] text-[#3f3f2c] p-3 rounded-xl text-xs leading-relaxed">
+                    <strong>Edición directa:</strong> Los cambios se guardan al instante en el archivo público para todos los visitantes.
                   </div>
+
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Año</label>
-                    <input {...register("year")} type="number"
-                      className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-red-400 text-sm" />
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Título</label>
+                    <input
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-sm"
+                      placeholder="Ej: Basílica de Nuestra Señora del Puy"
+                    />
                   </div>
+
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Propietario</label>
-                    <input {...register("owner")} type="text"
-                      className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-red-400 text-sm" />
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Descripción</label>
+                    <textarea
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      rows={3}
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-sm resize-y"
+                    />
                   </div>
-                  <button type="submit" disabled={isSubmitting}
-                    className="w-full bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-xl flex items-center justify-center gap-2 disabled:opacity-50 text-sm">
-                    {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    Guardar cambios
-                  </button>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Municipio</label>
+                      <input
+                        type="text"
+                        value={editTown}
+                        onChange={(e) => setEditTown(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-sm"
+                        placeholder="Estella-Lizarra"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Lugar concreto</label>
+                      <input
+                        type="text"
+                        value={editLocation}
+                        onChange={(e) => setEditLocation(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-sm"
+                        placeholder="Basílica del Puy"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Punto en el Mapa de Estella</label>
+                    <select
+                      value={editLandmarkId}
+                      onChange={(e) => setEditLandmarkId(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white focus:border-[#5A5A40] focus:outline-none text-sm"
+                    >
+                      <option value="">(Sin punto específico)</option>
+                      {LANDMARK_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Año</label>
+                      <input
+                        type="number"
+                        min={1800}
+                        max={2100}
+                        value={editYear}
+                        onChange={(e) => setEditYear(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-sm"
+                        placeholder="Ej: 1955"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Fotógrafo</label>
+                      <input
+                        type="text"
+                        value={editPhotographer}
+                        onChange={(e) => setEditPhotographer(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-sm"
+                        placeholder="Nombre o fondo"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Interactive Tags Editor */}
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                      Etiquetas ({editTags.length})
+                    </label>
+                    <div className="flex flex-wrap gap-1.5 mb-2 min-h-[28px]">
+                      {editTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-[#f5f3ea] text-[#3f3f2c] border border-[#e0dccb]"
+                        >
+                          <span>{formatDisplayTag(tag)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setEditTags((prev) => prev.filter((t) => t !== tag))}
+                            className="text-gray-400 hover:text-red-600 cursor-pointer"
+                            aria-label={`Quitar etiqueta ${tag}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={tagInput}
+                        onChange={(e) => setTagInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addTagsFromInput();
+                          }
+                        }}
+                        placeholder="Añadir etiqueta (o varias con comas)..."
+                        className="flex-1 px-3 py-1.5 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={addTagsFromInput}
+                        className="px-3 py-1.5 rounded-xl bg-[#eae8df] hover:bg-[#dedbd0] text-[#2a2a1d] text-xs font-semibold cursor-pointer shrink-0"
+                      >
+                        + Añadir
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Interactive People Editor */}
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                      Personas identificadas ({editPeople.length})
+                    </label>
+                    <div className="flex flex-wrap gap-1.5 mb-2 min-h-[24px]">
+                      {editPeople.map((person) => (
+                        <span
+                          key={person}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-[#f2f0fa] text-[#4c3a7a] border border-[#ded8f0]"
+                        >
+                          <span>{person}</span>
+                          <button
+                            type="button"
+                            onClick={() => setEditPeople((prev) => prev.filter((p) => p !== person))}
+                            className="text-purple-400 hover:text-red-600 cursor-pointer"
+                            aria-label={`Quitar persona ${person}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={personInput}
+                        onChange={(e) => setPersonInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addPeopleFromInput();
+                          }
+                        }}
+                        placeholder="Añadir nombre..."
+                        className="flex-1 px-3 py-1.5 border border-gray-200 rounded-xl focus:border-[#5A5A40] focus:outline-none text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={addPeopleFromInput}
+                        className="px-3 py-1.5 rounded-xl bg-[#eae8df] hover:bg-[#dedbd0] text-[#2a2a1d] text-xs font-semibold cursor-pointer shrink-0"
+                      >
+                        + Añadir
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Hide photo toggle */}
+                  <label className="flex items-center gap-2 p-2.5 rounded-xl border border-red-100 bg-red-50/50 text-xs text-red-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editHidden}
+                      onChange={(e) => setEditHidden(e.target.checked)}
+                      className="rounded text-red-600"
+                    />
+                    <span>Ocultar esta foto del archivo público</span>
+                  </label>
+
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("info")}
+                      className="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 text-xs font-semibold hover:bg-gray-50 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="flex-1 bg-[#3f3f2c] hover:bg-[#5A5A40] text-white font-semibold py-2 px-4 rounded-xl flex items-center justify-center gap-2 transition-colors disabled:opacity-50 text-sm cursor-pointer"
+                    >
+                      {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                      <span>Guardar cambios</span>
+                    </button>
+                  </div>
                 </form>
               )}
             </div>

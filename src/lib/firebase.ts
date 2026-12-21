@@ -36,8 +36,17 @@ export const loginWithGoogle = async () => {
   const provider = new GoogleAuthProvider();
   try {
     await signInWithPopup(auth, provider);
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error signing in with Google", error);
+    const code = error?.code || "";
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return;
+    if (code === "auth/unauthorized-domain") {
+      alert("Este dominio no está autorizado aún en Firebase Auth. Recarga la página e inténtalo de nuevo en unos segundos.");
+    } else if (code === "auth/popup-blocked") {
+      alert("El navegador ha bloqueado la ventana emergente de Google. Permite las ventanas emergentes para este sitio.");
+    } else {
+      alert(`No se pudo iniciar sesión con Google (${code || "error desconocido"}).`);
+    }
   }
 };
 

@@ -215,5 +215,38 @@ service cloud.firestore {
       allow create, update: if isAdmin() && isValidId(dayId) && isValidEfemeride(incoming());
       allow delete: if isAdmin();
     }
+
+    // Correcciones en vivo sobre el catálogo estático /data/photos.json (solo editores/admin)
+    function isValidPhotoOverride(data) {
+      return data.keys().hasAll(['updatedAt', 'updatedBy']) &&
+             data.keys().hasOnly([
+               'title', 'description', 'year', 'decade', 'town', 'townSlug',
+               'merindad', 'location', 'landmarkId', 'photographer', 'owner',
+               'collection', 'tags', 'people', 'hidden', 'updatedAt', 'updatedBy'
+             ]) &&
+             (data.updatedAt is timestamp || data.updatedAt is int) &&
+             data.updatedBy is string && data.updatedBy.size() <= 150 &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 250)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 5000)) &&
+             (!('year' in data) || (data.year == null || (data.year is number && data.year >= 1800 && data.year <= 2100))) &&
+             (!('decade' in data) || (data.decade == null || (data.decade is string && data.decade.size() <= 20))) &&
+             (!('town' in data) || (data.town is string && data.town.size() <= 120)) &&
+             (!('townSlug' in data) || (data.townSlug is string && data.townSlug.size() <= 120)) &&
+             (!('merindad' in data) || (data.merindad is string && data.merindad.size() <= 80)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 250)) &&
+             (!('landmarkId' in data) || (data.landmarkId == null || (data.landmarkId is string && data.landmarkId.size() <= 80))) &&
+             (!('photographer' in data) || (data.photographer is string && data.photographer.size() <= 200)) &&
+             (!('owner' in data) || (data.owner is string && data.owner.size() <= 200)) &&
+             (!('collection' in data) || (data.collection is string && data.collection.size() <= 200)) &&
+             (!('tags' in data) || (data.tags is list && data.tags.size() <= 30 && (data.tags.size() == 0 || data.tags[0] is string))) &&
+             (!('people' in data) || (data.people is list && data.people.size() <= 30 && (data.people.size() == 0 || data.people[0] is string))) &&
+             (!('hidden' in data) || data.hidden is bool);
+    }
+
+    match /photo_overrides/{photoId} {
+      allow read: if true;
+      allow create, update: if isEditor() && isValidId(photoId) && isValidPhotoOverride(incoming());
+      allow delete: if isAdmin();
+    }
   }
 }

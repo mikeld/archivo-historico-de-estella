@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
+import { User } from "firebase/auth";
 import { getArchivePhotos } from "../lib/dataService";
 import { Photo } from "../types";
 import { PhotoDetailModal } from "../components/PhotoDetailModal";
@@ -153,7 +154,7 @@ export type MapSelection =
   | { type: "town"; data: NavarraTown; photos: Photo[] }
   | null;
 
-export function HistoricalMap() {
+export function HistoricalMap({ user = null, userRole = "user" }: { user?: User | null; userRole?: string } = {}) {
   const [searchParams] = useSearchParams();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
@@ -669,8 +670,22 @@ export function HistoricalMap() {
           currentIndex={selectedPhotoIndex}
           onNavigate={(newIdx) => setSelectedPhotoIndex(newIdx)}
           onClose={() => setSelectedPhotoIndex(null)}
-          user={null}
-          userRole="user"
+          user={user}
+          userRole={userRole}
+          onPhotoUpdated={(updated) => {
+            setPhotos((prev) =>
+              updated.hidden
+                ? prev.filter((p) => p.id !== updated.id)
+                : prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+            );
+            setSelectedSelection((prev) => {
+              if (!prev) return prev;
+              const nextPhotos = updated.hidden
+                ? prev.photos.filter((p) => p.id !== updated.id)
+                : prev.photos.map((p) => (p.id === updated.id ? { ...p, ...updated } : p));
+              return { ...prev, photos: nextPhotos };
+            });
+          }}
         />
       )}
     </div>

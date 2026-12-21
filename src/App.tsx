@@ -498,7 +498,7 @@ export function App() {
           >
             <Routes>
               <Route path="/" element={<Home user={user} userRole={userRole} />} />
-              <Route path="/mapa" element={<HistoricalMap />} />
+              <Route path="/mapa" element={<HistoricalMap user={user} userRole={userRole} />} />
               <Route path="/antes-despues" element={<BeforeAfter />} />
               <Route path="/efemerides" element={<Efemerides user={user} />} />
               <Route path="/news" element={<NewsArchive user={user} />} />
