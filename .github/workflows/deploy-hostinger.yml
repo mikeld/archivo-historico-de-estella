@@ -54,7 +54,8 @@ jobs:
             username: ${{ secrets.HOSTINGER_USERNAME }}
             password: ${{ secrets.HOSTINGER_PASSWORD }}
             port: ${{ secrets.HOSTINGER_PORT || 21 }}
-            protocol: ftp
+            protocol: ftps
+            security: strict
             local-dir: ./dist/
             server-dir: ./
             dangerous-clean-slate: false
