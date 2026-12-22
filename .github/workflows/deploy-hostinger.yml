@@ -55,9 +55,9 @@ jobs:
             password: ${{ secrets.HOSTINGER_PASSWORD }}
             port: ${{ secrets.HOSTINGER_PORT || 21 }}
             protocol: ftps
-            security: strict
+            security: loose
             local-dir: ./dist/
             server-dir: ./
             dangerous-clean-slate: false
             timeout: 120000
-            log-level: minimal
+            log-level: verbose
